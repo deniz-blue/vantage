@@ -27,22 +27,28 @@ class EventResolver(
 
     suspend fun fetch(event: ResolvedEvent): ResolvedEvent {
         val source = event.source as? EventSource.Remote ?: return event
+        val now = clock.now()
+        val known = if (event.raw == null) Revision() else event.revision
         val fetched = try {
-            fetcher.fetch(source)
+            fetcher.fetchIfChanged(source, known)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: EventException) {
-            return event.copy(fetchError = failed.error)
+            return event.copy(fetchError = failed.error, fetchAttemptedAt = now, fetchNotBefore = failed.retryNotBefore)
         } catch (failed: Exception) {
-            return event.copy(fetchError = EventError(EventError.Kind.Fetch, failed.describe()))
+            return event.copy(fetchError = EventError(EventError.Kind.Fetch, failed.describe()), fetchAttemptedAt = now, fetchNotBefore = null)
         }
+        if (fetched == null) return event.copy(fetchError = null, updatedAt = now, fetchAttemptedAt = now, fetchNotBefore = null)
+        val format = if (event.format == EventFormat.Unknown) inferEventFormat(fetched.raw) else event.format
         return event.copy(
-            raw = fetched.raw,
+            raw = storedRawOf(fetched.raw, format),
             data = null,
             fetchError = null,
             revision = fetched.revision,
-            format = if (event.format == EventFormat.Unknown) inferEventFormat(fetched.raw) else event.format,
-            updatedAt = clock.now(),
+            format = format,
+            updatedAt = now,
+            fetchAttemptedAt = now,
+            fetchNotBefore = null,
         )
     }
 

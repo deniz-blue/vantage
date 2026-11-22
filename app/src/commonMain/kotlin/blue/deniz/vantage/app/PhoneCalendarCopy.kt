@@ -43,7 +43,7 @@ fun List<ResolvedEvent>.toPhoneCalendarEntries(preferredLanguages: List<String>)
         .flatMap { it.toPhoneCalendarEntries(preferredLanguages) }
         .distinctBy { it.key }
 
-private fun ResolvedEvent.cameFromPhoneCalendar() = (source as? EventSource.Calendar)?.calendar is SubscribedCalendar.OnDevice
+fun ResolvedEvent.cameFromPhoneCalendar() = (source as? EventSource.Calendar)?.calendar is SubscribedCalendar.OnDevice
 
 private fun ResolvedEvent.toPhoneCalendarEntries(preferredLanguages: List<String>): List<PhoneCalendarEntry> {
     val id = id ?: return emptyList()

@@ -3,6 +3,7 @@ package blue.deniz.vantage.core
 import directory.evnt.ValidationIssue
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.time.Instant
 
 @Serializable
 data class EventError(
@@ -36,4 +37,4 @@ data class EventError(
     }
 }
 
-class EventException(val error: EventError) : Exception(error.message)
+class EventException(val error: EventError, val retryNotBefore: Instant? = null) : Exception(error.message)

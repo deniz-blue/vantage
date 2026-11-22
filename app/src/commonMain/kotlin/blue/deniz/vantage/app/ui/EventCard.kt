@@ -55,6 +55,7 @@ import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.ResolvedEvent
 import blue.deniz.vantage.storage.TagEntity
 import blue.deniz.vantage.ui.AppIcons
+import blue.deniz.vantage.ui.CheckBoxIcon
 import blue.deniz.vantage.ui.Card
 import blue.deniz.vantage.ui.Icon
 import blue.deniz.vantage.ui.IconButton
@@ -233,9 +234,11 @@ fun EventCardSelection.border(): BorderStroke? =
 
 @Composable
 fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier) {
-    Box(modifier.size(SELECTION_MARK_SIZE), contentAlignment = Alignment.Center) {
-        if (selected) Icon(AppIcons.CheckCircle, Modifier.semantics { contentDescription = "Selected" }, tint = MaterialTheme.colorScheme.primary)
-        else Icon(AppIcons.Circle, Modifier.semantics { contentDescription = "Not Selected" }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(
+        modifier.size(SELECTION_MARK_SIZE).semantics { contentDescription = if (selected) "Selected" else "Not Selected" },
+        contentAlignment = Alignment.Center,
+    ) {
+        CheckBoxIcon(selected)
     }
 }
 

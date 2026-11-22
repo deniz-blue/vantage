@@ -3,6 +3,9 @@ package blue.deniz.vantage.app.screens
 import blue.deniz.vantage.app.ui.displayName
 import blue.deniz.vantage.app.collectAcrossSession
 import blue.deniz.vantage.core.coordinates
+import blue.deniz.vantage.core.heldInLanguages
+import blue.deniz.vantage.core.withHeldInLanguageToggled
+import blue.deniz.vantage.core.withHeldInLanguages
 import blue.deniz.vantage.core.CountryTimeZones
 import blue.deniz.vantage.ui.LanguageBar
 import blue.deniz.vantage.ui.LanguageChips
@@ -68,7 +71,6 @@ import directory.evnt.Occurrence
 import directory.evnt.OpenEvnt
 import directory.evnt.PartialDate
 import directory.evnt.Venue
-import directory.evnt.textToEdit
 import directory.evnt.withEditedText
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
@@ -127,6 +129,7 @@ internal fun EventForm(
     var chosenLanguage by rememberSaveable { mutableStateOf<String?>(null) }
     var nameFocused by remember { mutableStateOf(false) }
     var addingLanguage by rememberSaveable { mutableStateOf(false) }
+    var pickingHeldInLanguages by rememberSaveable { mutableStateOf(false) }
     val placeTimeZone = remember(event.venue) { event.venue?.let { CountryTimeZones.ofPlace(it.countryCode, it.coordinates) } }
     val savedEvents = collectAcrossSession("all events", null) { state.store.observeList() }.orEmpty()
     val usedTimeZoneIds = remember(savedEvents) {
@@ -269,6 +272,13 @@ internal fun EventForm(
                         )
                     }
                     ListSection(Modifier.padding(top = Spacing.sm)) {
+                        HeldInLanguagesRow(
+                            event.heldInLanguages(),
+                            onEdit = { pickingHeldInLanguages = true },
+                            onRemove = { event = event.withHeldInLanguages(emptyList()) },
+                        )
+                    }
+                    ListSection(Modifier.padding(top = Spacing.sm)) {
                         CoverImageRow(
                             event.backgroundSplashMedia(),
                             state.preferredLanguages,
@@ -310,8 +320,12 @@ internal fun EventForm(
             }
         }
 
+        BottomSheetFrame(visible = pickingHeldInLanguages, onDismiss = { pickingHeldInLanguages = false }) {
+            LanguagePickerBody("Languages", event.heldInLanguages(), suggestedCodes = preferredLanguages + eventLanguages) { event = event.withHeldInLanguageToggled(it) }
+        }
+
         BottomSheetFrame(visible = addingLanguage, onDismiss = { addingLanguage = false }) {
-            LanguagePickerBody("Add Language", selectedCode = "") {
+            LanguagePickerBody("Add Language", selectedCodes = emptyList(), suggestedCodes = event.heldInLanguages() + preferredLanguages - eventLanguages.toSet()) {
                 chosenLanguage = it
                 addingLanguage = false
             }

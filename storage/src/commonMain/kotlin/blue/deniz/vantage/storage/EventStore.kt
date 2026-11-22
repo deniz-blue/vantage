@@ -57,6 +57,8 @@ internal fun StoredEvent.toResolvedEvent() = ResolvedEvent(
     parseError = cache?.parseError,
     revision = cache?.revision ?: Revision(),
     updatedAt = cache?.fetchedAt,
+    fetchAttemptedAt = cache?.fetchAttemptedAt,
+    fetchNotBefore = cache?.fetchNotBefore,
 )
 
 class RemovedEvent internal constructor(
@@ -111,6 +113,8 @@ class EventStore(
         parseError = event.parseError,
         revision = event.revision,
         fetchedAt = event.updatedAt,
+        fetchAttemptedAt = event.fetchAttemptedAt,
+        fetchNotBefore = event.fetchNotBefore,
     )
 
     internal fun timeRangesOf(id: String, event: ResolvedEvent) =

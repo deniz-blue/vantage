@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -29,10 +30,16 @@ import blue.deniz.vantage.app.rememberNotificationPermissionRequest
 import blue.deniz.vantage.app.rememberAppLabel
 import blue.deniz.vantage.app.BuildInfo
 import blue.deniz.vantage.ui.CheckBoxIcon
+import blue.deniz.vantage.ui.ToggleSwitch
+import blue.deniz.vantage.ui.SheetTitle
+import kotlinx.datetime.LocalTime
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import blue.deniz.vantage.ui.Button
 import blue.deniz.vantage.ui.IconButton
 import blue.deniz.vantage.ui.SectionTitle
-import blue.deniz.vantage.ui.SheetTitle
 import blue.deniz.vantage.ui.TextInput
 import blue.deniz.vantage.core.DeviceCalendar
 import blue.deniz.vantage.core.SubscribedCalendar
@@ -109,54 +116,56 @@ fun SettingsScreen(state: AppState) {
     val zone = settings.timeZone
 
     SettingsPage("Settings") {
-        ListSection {
-            ListRow(
-                "Appearance",
-                leading = { ColorDot(MaterialTheme.colorScheme.primary) },
-                supporting = "${contentLanguage(settings.contentLanguage).autonym} · ${zone.id.substringAfterLast('/').replace('_', ' ')} · ${settings.themeAccent.name}",
-                onClick = { state.navigator.open(Route.AppearanceSettings) },
-                trailing = { Icon(AppIcons.ChevronRight) },
-            )
-            if (state.backgroundChecks != null) {
-                SubpageRow("Notifications", AppIcons.Bell, supporting = if (settings.notifiesAboutChanges) "On" else "Off") {
-                    state.navigator.open(Route.NotificationSettings)
-                }
+        SettingsHeading("App", top = Spacing.sm)
+        if (state.backgroundChecks != null) {
+            SubpageRow("Notifications", AppIcons.Bell, supporting = if (settings.anyNotificationsOn) "On" else "Off") {
+                state.navigator.open(Route.NotificationSettings)
             }
         }
-        ListSection(Modifier.padding(top = Spacing.md)) {
-            SubpageRow("Home Screen", AppIcons.Home, supporting = tileCountLabel(settings.homeTiles.size)) { state.navigator.open(Route.HomeSettings) }
-            SubpageRow("Edit Tags", AppIcons.Tag, supporting = tagCount?.size?.let(::tagCountLabel)) { state.navigator.open(Route.TagSettings) }
-        }
-        ListSection(Modifier.padding(top = Spacing.md)) {
-            if (state.calendars.deviceCalendars != null || state.phoneCalendarCopy != null) {
-                SubpageRow("System Calendars", AppIcons.Calendar, supporting = calendarCountLabel(settings.subscribedCalendars.count { it is SubscribedCalendar.OnDevice })) {
-                    state.navigator.open(Route.SystemCalendarSettings)
-                }
+        SubpageRow("Home Screen", AppIcons.Home, supporting = tileCountLabel(settings.homeTiles.size)) { state.navigator.open(Route.HomeSettings) }
+        ListRow(
+            "Appearance",
+            leading = { ColorDot(MaterialTheme.colorScheme.primary) },
+            onClick = { state.navigator.open(Route.AppearanceSettings) },
+            trailing = { Icon(AppIcons.ChevronRight) },
+        )
+        SubpageRow(
+            "Language & Region",
+            AppIcons.World,
+            supporting = "${contentLanguage(settings.contentLanguage).autonym} · ${zone.id.substringAfterLast('/').replace('_', ' ')}",
+        ) { state.navigator.open(Route.LanguageAndRegionSettings) }
+
+        SettingsHeading("Events")
+        if (state.calendars.deviceCalendars != null || state.phoneCalendarCopy != null) {
+            SubpageRow("Phone Calendars", AppIcons.Calendar, supporting = calendarCountLabel(settings.subscribedCalendars.count { it is SubscribedCalendar.OnDevice })) {
+                state.navigator.open(Route.PhoneCalendarSettings)
             }
-            SubpageRow("Following", AppIcons.Rss, supporting = calendarCountLabel(settings.subscribedCalendars.count { it is SubscribedCalendar.Link })) {
-                state.navigator.open(Route.FollowingSettings)
-            }
         }
-        ListSection(Modifier.padding(top = Spacing.md)) {
-            state.storeSync?.let { sync ->
-                val reading = collectAcrossSession("store sync status", sync) { sync.observeStatusReadings() }
-                val status = reading?.status
-                SubpageRow(
-                    "Sync",
-                    AppIcons.Cloud,
-                    supporting = when {
-                        reading == null -> null
-                        status == null -> "Off"
-                        else -> "${storeLabel(status.storeUrl).substringBefore('/')} · ${status.problem ?: if (status.lastSyncedAt == null) "Not Synced Yet" else "Up to Date"}"
-                    },
-                ) { state.navigator.open(Route.SyncSettings) }
-            }
-            SubpageRow("Backup", AppIcons.Database, supporting = "Export and import") { state.navigator.open(Route.BackupSettings) }
+        SubpageRow("Following", AppIcons.Rss, supporting = calendarCountLabel(settings.subscribedCalendars.count { it is SubscribedCalendar.Link })) {
+            state.navigator.open(Route.FollowingSettings)
         }
-        ListSection(Modifier.padding(top = Spacing.md)) {
-            ListRow("Run Setup Again", icon = AppIcons.Refresh, onClick = { state.navigator.open(Route.Setup) })
+        SubpageRow("Tags", AppIcons.Tag, supporting = tagCount?.size?.let(::tagCountLabel)) { state.navigator.open(Route.TagSettings) }
+
+        SettingsHeading("Data")
+        state.storeSync?.let { sync ->
+            val reading = collectAcrossSession("store sync status", sync) { sync.observeStatusReadings() }
+            val status = reading?.status
+            SubpageRow(
+                "Sync",
+                AppIcons.Cloud,
+                supporting = when {
+                    reading == null -> null
+                    status == null -> "Off"
+                    else -> "${storeLabel(status.storeUrl).substringBefore('/')} · ${status.problem ?: if (status.lastSyncedAt == null) "Not Synced Yet" else "Up to Date"}"
+                },
+            ) { state.navigator.open(Route.SyncSettings) }
+        }
+        SubpageRow("Backup", AppIcons.Database) { state.navigator.open(Route.BackupSettings) }
+
+        Column(Modifier.padding(top = Spacing.md * 2)) {
             SubpageRow("About", AppIcons.Info) { state.navigator.open(Route.About) }
             SubpageRow("Developer Tools", AppIcons.Code) { state.navigator.open(Route.DeveloperTools) }
+            ListRow("Run Setup Again", icon = AppIcons.Refresh, onClick = { state.navigator.open(Route.Setup) })
         }
     }
 }
@@ -204,7 +213,7 @@ internal fun LanguageAndRegionRows(state: AppState, openSheet: (SettingsSheet) -
 internal fun LanguageAndRegionSheets(state: AppState, openSheet: SettingsSheet?, onDismiss: () -> Unit) {
     val settings = state.settings
     BottomSheetFrame(visible = openSheet == SettingsSheet.Language, onDismiss = onDismiss) {
-        LanguagePickerBody("Content Language", settings.contentLanguage) { picked ->
+        LanguagePickerBody("Content Language", listOf(settings.contentLanguage), suggestedCodes = listOf(DEFAULT_CONTENT_LANGUAGE)) { picked ->
             onDismiss()
             settings.changeContentLanguage(picked)
         }
@@ -226,23 +235,129 @@ internal fun LanguageAndRegionSheets(state: AppState, openSheet: SettingsSheet?,
 
 @Composable
 fun AppearanceSettingsScreen(state: AppState) {
-    var openSheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     SettingsPage("Appearance", onBack = { state.navigator.goBack() }) {
-        ListSection {
-            LanguageAndRegionRows(state) { openSheet = it }
-        }
-        ListSection(Modifier.padding(top = Spacing.md), title = "Accent") {
+        ListSection(title = "Accent") {
             AccentRows(state.settings.themeAccent, onPick = state.settings::changeThemeAccent)
         }
+    }
+}
+
+@Composable
+fun LanguageAndRegionSettingsScreen(state: AppState) {
+    var openSheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
+    SettingsPage("Language & Region", onBack = { state.navigator.goBack() }) {
+        LanguageAndRegionRows(state) { openSheet = it }
     }
     LanguageAndRegionSheets(state, openSheet, onDismiss = { openSheet = null })
 }
 
+private val START_REMINDER_LEAD_CHOICES = listOf(1.days, 3.hours, 1.hours, 15.minutes)
+private val DEFAULT_DAY_ONLY_START_REMINDER_TIME = LocalTime(9, 0)
+
+private enum class NotificationSheet { StartReminderLeads, DayOnlyStartReminderTime }
+
+private fun startReminderLeadLabel(lead: Duration) = when {
+    lead.inWholeDays > 0 -> plural(lead.inWholeDays, "Day")
+    lead.inWholeHours > 0 -> plural(lead.inWholeHours, "Hour")
+    else -> plural(lead.inWholeMinutes, "Minute")
+}
+
+private fun plural(count: Long, unit: String) = if (count == 1L) "1 $unit" else "$count ${unit}s"
+
+private fun startReminderLeadsLabel(leads: Set<Duration>): String {
+    if (leads.isEmpty()) return "Off"
+    val labels = leads.sortedDescending().map(::startReminderLeadLabel)
+    return (if (labels.size == 1) labels.single() else labels.dropLast(1).joinToString(", ") + " and " + labels.last()) + " Before"
+}
+
 @Composable
 fun NotificationSettingsScreen(state: AppState) {
+    val settings = state.settings
+    val reminders = settings.startReminders
+    var openSheet by remember { mutableStateOf<NotificationSheet?>(null) }
+    var refused by remember { mutableStateOf(false) }
+    var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val requestPermission = rememberNotificationPermissionRequest { granted ->
+        refused = !granted
+        if (granted) afterPermission?.invoke()
+        afterPermission = null
+    }
+    fun turnOn(change: () -> Unit) {
+        afterPermission = change
+        requestPermission()
+    }
+    val errorColor = MaterialTheme.colorScheme.error
+    val textColor = MaterialTheme.colorScheme.onSurface
+
     SettingsPage("Notifications", onBack = { state.navigator.goBack() }) {
         ListSection {
+            ListRow(
+                "Ongoing Event",
+                icon = AppIcons.Broadcast,
+                supporting = "Stays in notifications until it ends",
+                trailing = { ToggleSwitch(settings.showsOngoingEvent) },
+                onClick = {
+                    if (settings.showsOngoingEvent) settings.changeShowsOngoingEvent(false)
+                    else turnOn { settings.changeShowsOngoingEvent(true) }
+                },
+            )
+        }
+        ListSection(Modifier.padding(top = Spacing.md), title = "Reminders") {
+            ListRow(
+                "Remind Before Start",
+                icon = AppIcons.Clock,
+                supporting = if (refused) "Android has notifications turned off for Vantage" else startReminderLeadsLabel(reminders.leadsBeforeStart),
+                color = if (refused) errorColor else textColor,
+                onClick = { openSheet = NotificationSheet.StartReminderLeads },
+            )
+            ListRow(
+                "Events Without a Time",
+                icon = AppIcons.Sunny,
+                supporting = reminders.timeOfDayForDayOnlyStarts?.let { "${state.formatting.formatClock(it)} That Day" } ?: "Off",
+                onClick = { openSheet = NotificationSheet.DayOnlyStartReminderTime },
+            )
+        }
+        ListSection(Modifier.padding(top = Spacing.md), title = "Updates") {
             ChangeNotificationsRow(state)
+        }
+    }
+
+    BottomSheet(visible = openSheet == NotificationSheet.StartReminderLeads, onDismiss = { openSheet = null }) {
+        SheetTitle("Remind Before Start", Modifier.padding(horizontal = Spacing.md))
+        ListSection(Modifier.padding(top = Spacing.sm)) {
+            for (lead in START_REMINDER_LEAD_CHOICES) {
+                val picked = lead in reminders.leadsBeforeStart
+                ListRow(
+                    startReminderLeadLabel(lead),
+                    trailing = { CheckBoxIcon(picked) },
+                    onClick = {
+                        val leads = settings.startReminders.leadsBeforeStart
+                        when {
+                            picked -> settings.changeStartReminderLeads(leads - lead)
+                            leads.isEmpty() -> turnOn { settings.changeStartReminderLeads(settings.startReminders.leadsBeforeStart + lead) }
+                            else -> settings.changeStartReminderLeads(leads + lead)
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    BottomSheet(visible = openSheet == NotificationSheet.DayOnlyStartReminderTime, onDismiss = { openSheet = null }) {
+        val time = reminders.timeOfDayForDayOnlyStarts ?: DEFAULT_DAY_ONLY_START_REMINDER_TIME
+        TimePickerPage("Events Without a Time", time.hour, time.minute, onBack = { openSheet = null }) { hour, minute ->
+            openSheet = null
+            turnOn { settings.changeDayOnlyStartReminderTime(LocalTime(hour, minute)) }
+        }
+        if (reminders.timeOfDayForDayOnlyStarts != null) {
+            Button(
+                "Turn Off",
+                onClick = {
+                    openSheet = null
+                    settings.changeDayOnlyStartReminderTime(null)
+                },
+                Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            )
         }
     }
 }
@@ -319,7 +434,7 @@ internal fun ChangeNotificationsRow(state: AppState) {
         icon = AppIcons.Bell,
         supporting = if (refused) "Android has notifications turned off for Vantage" else "Checks more often as events get closer",
         color = if (refused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        trailing = { CheckBoxIcon(on) },
+        trailing = { ToggleSwitch(on) },
         onClick = { if (on) state.changeNotifiesAboutChanges(false) else requestPermission() },
     )
 }
@@ -341,7 +456,7 @@ internal fun PhoneCalendarCopyRow(state: AppState, onPermitted: () -> Unit) {
         icon = AppIcons.Copy,
         supporting = failure ?: "Shows your events in other calendar apps",
         color = if (failure != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        trailing = { CheckBoxIcon(on) },
+        trailing = { ToggleSwitch(on) },
         onClick = { if (on) state.changeCopiesEventsToPhoneCalendar(false) else requestPermission() },
     )
 }
@@ -359,7 +474,7 @@ private fun calendarCountLabel(count: Int) = when (count) {
 }
 
 @Composable
-fun SystemCalendarSettingsScreen(state: AppState) {
+fun PhoneCalendarSettingsScreen(state: AppState) {
     val sync = state.calendars
     val subscribed = state.settings.subscribedCalendars
     val device = sync.deviceCalendars
@@ -368,7 +483,7 @@ fun SystemCalendarSettingsScreen(state: AppState) {
     val deviceCalendars = collectAcrossSession("phone calendars", permitted) { flow { emit(if (permitted) device?.list() else null) } }
     var choosingPhoneCalendars by rememberSaveable { mutableStateOf(false) }
 
-    SettingsPage("System Calendars", onBack = { state.navigator.goBack() }) {
+    SettingsPage("Phone Calendars", onBack = { state.navigator.goBack() }) {
         ListSection {
             if (device != null) {
                 val listed = deviceCalendars
@@ -601,6 +716,11 @@ internal fun SettingsPage(
             )
         }
     }
+}
+
+@Composable
+private fun SettingsHeading(text: String, top: Dp = Spacing.md) {
+    SectionTitle(text, Modifier.padding(start = Spacing.md, end = Spacing.md, top = top, bottom = Spacing.xs))
 }
 
 @Composable

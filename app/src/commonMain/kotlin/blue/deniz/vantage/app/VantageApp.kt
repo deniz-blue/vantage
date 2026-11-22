@@ -97,9 +97,10 @@ import blue.deniz.vantage.app.screens.FeedScreen
 import blue.deniz.vantage.app.screens.HomeScreen
 import blue.deniz.vantage.app.screens.AboutScreen
 import blue.deniz.vantage.app.screens.FollowingSettingsScreen
-import blue.deniz.vantage.app.screens.SystemCalendarSettingsScreen
+import blue.deniz.vantage.app.screens.PhoneCalendarSettingsScreen
 import blue.deniz.vantage.app.screens.HomeSettingsScreen
 import blue.deniz.vantage.app.screens.AppearanceSettingsScreen
+import blue.deniz.vantage.app.screens.LanguageAndRegionSettingsScreen
 import blue.deniz.vantage.app.screens.NotificationSettingsScreen
 import blue.deniz.vantage.app.screens.BackupSettingsScreen
 import blue.deniz.vantage.app.screens.SyncSettingsScreen
@@ -232,13 +233,14 @@ fun VantageApp(state: AppState) {
                                                     is Route.EditEvent -> EditEventScreen(state, route.id, route.draft)
                                                     is Route.EditFromLink -> EditFromLinkScreen(state, route.request)
                                                     Route.AppearanceSettings -> AppearanceSettingsScreen(state)
+                                                    Route.LanguageAndRegionSettings -> LanguageAndRegionSettingsScreen(state)
                                                     Route.NotificationSettings -> NotificationSettingsScreen(state)
                                                     Route.BackupSettings -> BackupSettingsScreen(state)
                                                     Route.SyncSettings -> SyncSettingsScreen(state)
                                                     Route.Setup -> SetupScreen(state)
                                                     Route.HomeSettings -> HomeSettingsScreen(state)
                                                     Route.TagSettings -> TagSettingsScreen(state)
-                                                    Route.SystemCalendarSettings -> SystemCalendarSettingsScreen(state)
+                                                    Route.PhoneCalendarSettings -> PhoneCalendarSettingsScreen(state)
                                                     Route.FollowingSettings -> FollowingSettingsScreen(state)
                                                     Route.About -> AboutScreen(state)
                                                     Route.DeveloperTools -> DeveloperToolsScreen(state)

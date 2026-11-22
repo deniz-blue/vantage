@@ -28,7 +28,7 @@ data class DateBlockText(val above: String?, val main: String, val below: String
 
 data class DayLabelText(val date: String, val weekday: String)
 
-class EventFormatting(val timeZone: TimeZone, private val today: LocalDate) {
+class EventFormatting(val timeZone: TimeZone, val today: LocalDate) {
     private val dayInThisYear = LocalDate.Format {
         dayOfWeek(DayOfWeekNames.ENGLISH_ABBREVIATED)
         chars(", ")
@@ -172,10 +172,8 @@ class EventFormatting(val timeZone: TimeZone, private val today: LocalDate) {
         return DateBlockText(MonthNames.ENGLISH_ABBREVIATED.names[day.month.ordinal], day.day.toString(), until ?: otherYear)
     }
 
-    fun occurrenceTimeText(occurrence: Occurrence, showsStatedTime: Boolean = true): String? = when (val start = occurrence.start) {
-        is PartialDate.Time -> formatTimeSlot(TimeSlot(start, occurrence.end as? PartialDate.Time)).let { if (showsStatedTime) withStatedTime(it, start) else it }
-        is PartialDate.Day -> "All Day"
-        else -> null
+    fun occurrenceTimeText(occurrence: Occurrence, showsStatedTime: Boolean = true): String? = (occurrence.start as? PartialDate.Time)?.let { start ->
+        formatTimeSlot(TimeSlot(start, occurrence.end as? PartialDate.Time)).let { if (showsStatedTime) withStatedTime(it, start) else it }
     }
 
     fun formatStartingSoon(occurrence: Occurrence, now: Instant, status: OpenEvnt.Status?): String? {
@@ -235,7 +233,7 @@ class EventFormatting(val timeZone: TimeZone, private val today: LocalDate) {
         if (end != null && (startDay == null || endDay == null || startDay != endDay)) {
             return OccurrenceText("${formatDate(start)} – ${formatDate(end)}", slot)
         }
-        return OccurrenceText(formatLongDate(start), slot ?: "All Day".takeIf { start is PartialDate.Day })
+        return OccurrenceText(formatLongDate(start), slot)
     }
 
     fun formatTime(time: PartialDate.Time): String = formatClock(time.startInstant.toLocalDateTime(timeZone).time)
@@ -259,7 +257,7 @@ class EventFormatting(val timeZone: TimeZone, private val today: LocalDate) {
         val end = slot.end?.let(::formatTime)
         return when {
             start != null && end != null -> "$start – $end"
-            start != null -> "from $start"
+            start != null -> start
             end != null -> "until $end"
             else -> ""
         }

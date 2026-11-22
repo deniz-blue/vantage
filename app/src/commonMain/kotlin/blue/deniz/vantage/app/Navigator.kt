@@ -22,13 +22,14 @@ sealed interface Route {
     data class EditEvent(val id: String, val draft: OpenEvnt? = null) : Form
     data class EditFromLink(val request: EventsLink.EditRequest) : Form
     data object AppearanceSettings : Route
+    data object LanguageAndRegionSettings : Route
     data object NotificationSettings : Route
     data object BackupSettings : Route
     data object SyncSettings : Route
     data object Setup : Route
     data object HomeSettings : Route
     data object TagSettings : Route
-    data object SystemCalendarSettings : Route
+    data object PhoneCalendarSettings : Route
     data object FollowingSettings : Route
     data object About : Route
     data object DeveloperTools : Route

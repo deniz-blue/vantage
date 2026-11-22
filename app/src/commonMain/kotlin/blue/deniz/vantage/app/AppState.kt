@@ -71,6 +71,7 @@ private val PHONE_CALENDAR_COPY_DELAY = 2.seconds
 private val STORE_SYNC_INTERVAL = 30.seconds
 private val STORE_SYNC_DELAY = 2.seconds
 private val PENDING_UPLOAD_INTERVAL = 30.seconds
+private val EVENT_NOTIFICATIONS_DELAY = 2.seconds
 
 @OptIn(FlowPreview::class)
 @Stable
@@ -86,11 +87,13 @@ class AppState(
     val phoneCalendarCopy: PhoneCalendarCopy? = null,
     val backgroundChecks: BackgroundEventChecks? = null,
     val storeSync: StoreSync? = null,
+    eventNotifier: EventNotifier? = null,
     val clock: Clock = Clock.System,
 ) {
     val navigator = Navigator()
     val myEventsFilters = EventListFilters()
     val settings = AppSettings(settingsStorage, TimeZone.currentSystemDefault())
+    val eventNotifications = eventNotifier?.let { EventNotifications(store, settings, settingsStorage, it, clock) }
     val calendarSelection = CalendarSelection(clock.todayIn(settings.timeZone))
     val calendars = CalendarSync(store, calendarLinks, deviceCalendars, settings, clock).also { it.syncAll() }
     val timeZone get() = settings.timeZone
@@ -101,7 +104,7 @@ class AppState(
         private set
     val listsDayStart by derivedStateOf { listsSplitAt.toLocalDateTime(timeZone).date.atStartOfDayIn(timeZone) }
     val formatting by derivedStateOf { EventFormatting(timeZone, today) }
-    val preferredLanguages by derivedStateOf { listOf(settings.contentLanguage, DEFAULT_CONTENT_LANGUAGE).distinct() }
+    val preferredLanguages by derivedStateOf { settings.preferredLanguages }
     var actionsSheetEventId by mutableStateOf<String?>(null)
         private set
     var actionsSheetEvent by mutableStateOf<ResolvedEvent?>(null)
@@ -127,6 +130,13 @@ class AppState(
         store.testEventsShown = settings.testEventsShown
         if (settings.notifiesAboutChanges) backgroundChecks?.schedule()
         if (settings.copiesEventsToPhoneCalendar) phoneCalendarCopying = startCopyingToPhoneCalendar()
+        eventNotifications?.let { notifications ->
+            appScope.launch {
+                combine(store.observeList(), snapshotFlow { Triple(settings.startReminders, settings.showsOngoingEvent, now) }) { _, _ -> }
+                    .debounce(EVENT_NOTIFICATIONS_DELAY)
+                    .collect { loadCatching { notifications.update() } }
+            }
+        }
         appScope.launch {
             while (true) {
                 loadCatching { store.refreshDueRemoteEvents() }

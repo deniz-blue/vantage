@@ -12,6 +12,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import blue.deniz.vantage.app.screens.loadCatching
 import blue.deniz.vantage.app.ui.describe
 import blue.deniz.vantage.storage.ChangedEvent
 import blue.deniz.vantage.core.SHORTEST_REFRESH_INTERVAL
@@ -50,6 +51,7 @@ class EventChecksWorker(context: Context, parameters: WorkerParameters) : Corout
             )
             changed.forEach { notifications.notify(it.id, 0, changeNotification(state, it)) }
         }
+        loadCatching { state.eventNotifications?.update() }
         return Result.success()
     }
 

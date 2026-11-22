@@ -23,7 +23,7 @@ internal class FakeServer(private val routes: Map<String, MockRequestHandleScope
         routes[url]?.invoke(this, request) ?: respond("missing", HttpStatusCode.NotFound)
     })
 
-    fun resolver() = EventResolver(EventFetcher(client), clock = FixedClock)
+    fun resolver() = EventResolver(EventFetcher(client, FixedClock), clock = FixedClock)
 }
 
 internal class SteppedClock(private var current: Instant = Instant.parse("2026-10-21T00:00:00Z")) : Clock {

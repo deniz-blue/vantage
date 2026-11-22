@@ -2,17 +2,22 @@ package blue.deniz.vantage.core
 
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.appendPathSegments
+import io.ktor.http.fromHttpToGmtDate
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 data class FetchedEvent(val raw: String, val revision: Revision)
@@ -31,6 +36,12 @@ internal fun parseJsonObject(text: String, what: String): JsonObject =
 
 private fun HttpResponse.revision() = Revision(etag = headers[HttpHeaders.ETag], lastModified = headers[HttpHeaders.LastModified])
 
+private fun HttpResponse.retryNotBefore(now: Instant): Instant? {
+    val retryAfter = headers[HttpHeaders.RetryAfter]?.trim() ?: return null
+    return retryAfter.toLongOrNull()?.let { now + it.seconds }
+        ?: runCatching { Instant.fromEpochMilliseconds(retryAfter.fromHttpToGmtDate().timestamp) }.getOrNull()
+}
+
 internal suspend fun HttpClient.getOk(url: String): HttpResponse {
     val response = get(url)
     if (!response.status.isSuccess()) failure(EventError.Kind.Fetch, "$url answered ${response.status}", response.status.value)
@@ -48,22 +59,35 @@ internal suspend fun HttpClient.getXrpc(url: String): HttpResponse {
     return response
 }
 
-class EventFetcher(private val client: HttpClient) {
+class EventFetcher(private val client: HttpClient, private val clock: Clock = Clock.System) {
     private val identity = AtIdentityResolver(client)
 
-    suspend fun fetch(source: EventSource.Remote): FetchedEvent = when (source) {
-        is EventSource.Http, is EventSource.Folio, is EventSource.WebDav -> fetchText(source.location)
-        is EventSource.MediaWiki -> fetchMediaWikiPage(source)
+    suspend fun fetchIfChanged(source: EventSource.Remote, known: Revision): FetchedEvent? = when (source) {
+        is EventSource.Http, is EventSource.Folio, is EventSource.WebDav -> fetchTextIfChanged(source.location, known)
+        is EventSource.MediaWiki -> fetchMediaWikiPageIfChanged(source, known)
         is EventSource.At -> fetchAtRecord(source.uri)
     }
 
-    private suspend fun fetchText(url: String): FetchedEvent {
-        val response = client.getOk(url)
+    private suspend fun getIfChanged(url: String, known: Revision): HttpResponse? {
+        val response = client.get(url) {
+            known.etag?.let { header(HttpHeaders.IfNoneMatch, it) }
+            known.lastModified?.let { header(HttpHeaders.IfModifiedSince, it) }
+        }
+        if (response.status == HttpStatusCode.NotModified) return null
+        if (!response.status.isSuccess()) {
+            val error = EventError(EventError.Kind.Fetch, "$url answered ${response.status}", response.status.value)
+            throw EventException(error, response.retryNotBefore(clock.now()))
+        }
+        return response
+    }
+
+    private suspend fun fetchTextIfChanged(url: String, known: Revision): FetchedEvent? {
+        val response = getIfChanged(url, known) ?: return null
         return FetchedEvent(response.bodyAsText(), response.revision())
     }
 
-    private suspend fun fetchMediaWikiPage(source: EventSource.MediaWiki): FetchedEvent {
-        val response = client.getOk(source.location)
+    private suspend fun fetchMediaWikiPageIfChanged(source: EventSource.MediaWiki, known: Revision): FetchedEvent? {
+        val response = getIfChanged(source.location, known) ?: return null
         val page = parseJsonObject(response.bodyAsText(), "The MediaWiki page")
         val latest = page["latest"] as? JsonObject
         val raw = page["source"].stringOrNull() ?: failure(EventError.Kind.Fetch, "The MediaWiki page has no source")

@@ -1,13 +1,15 @@
 package blue.deniz.vantage.app.ui
 
 import blue.deniz.vantage.core.statusOn
-import directory.evnt.Occurrence
 
 import blue.deniz.vantage.core.CalendarMarker
 import blue.deniz.vantage.core.CalendarPeriod
 
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import directory.evnt.OpenEvnt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -117,13 +118,13 @@ fun AgendaEventCard(
     val occurrence = remember(event.data, now) { event.shownOccurrence(now) }
     val splash = remember(event.data) { event.data?.shownSplashMedia() }
     val title = event.data?.translatedName(preferredLanguages) ?: fallbackTitle
-    val details = remember(occurrence, event.data, preferredLanguages, formatting, showsDate) {
+    val time = remember(occurrence, formatting, showsDate) {
         listOfNotNull(
             occurrence?.takeIf { it.start is PartialDate.Time }?.let(formatting::occurrenceTimeText),
             occurrence?.takeUnless { showsDate }?.let(formatting::untilText),
-            event.data?.venueLine(preferredLanguages),
-        ).joinToString(" · ")
+        ).joinToString(" · ").ifEmpty { null }
     }
+    val venue = remember(event.data, preferredLanguages) { event.data?.venueLine(preferredLanguages) }
     val status = remember(event.data, occurrence) { event.data?.statusOn(occurrence) }
     val complexity = remember(event.data) { event.data?.complexity() ?: EventComplexity.Plain }
     val dateText = occurrence?.let { formatting.dateColumnText(it) }
@@ -155,13 +156,25 @@ fun AgendaEventCard(
                 if (showsDate) DateColumn(dateText)
                 Column(Modifier.weight(1f).padding(start = textStart)) {
                     AgendaTitleLine(event, preferredLanguages, changeLabel, fallbackTitle)
-                    if (details.isNotEmpty() || status != null) TextAfterStatus(status, details, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.typography.bodyMedium)
+                    if (time != null || venue != null || status != null) TimeAndVenueLine(status, time, venue)
                     if (problem != null) IconLine(AppIcons.AlertTriangle, problem, color = MaterialTheme.colorScheme.error)
                     if (tags.isNotEmpty()) EventCardTags(tags)
                 }
                 if (showsSelectionMark && selection != EventCardSelection.NotSelecting) SelectionMark(selection == EventCardSelection.Selected)
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimeAndVenueLine(status: OpenEvnt.Status?, time: String?, venue: String?) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.bodyMedium
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (status != null) Text(status.label, color = status.color, fontWeight = FontWeight.Bold, maxLines = 1, style = style)
+        time?.let { IconLine(AppIcons.Clock, it, color = color, style = style) }
+        venue?.let { IconLine(AppIcons.MapPin, it, color = color, style = style) }
     }
 }
 

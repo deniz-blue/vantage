@@ -188,6 +188,7 @@ fun createAppState(context: Context, backgroundChecks: BackgroundEventChecks? = 
         AndroidPhoneCalendarCopy(context),
         backgroundChecks,
         storeSync = StoreSync(database, store, SmallsyncClient(client)),
+        eventNotifier = AndroidEventNotifier(context),
     )
 }
 

@@ -36,6 +36,7 @@ import blue.deniz.vantage.ui.Text
 import blue.deniz.vantage.ui.SheetTitle
 import blue.deniz.vantage.core.Countries
 import blue.deniz.vantage.core.Country
+import blue.deniz.vantage.core.Language
 import blue.deniz.vantage.core.Languages
 import blue.deniz.vantage.core.timeZoneOffsetLabel
 import blue.deniz.vantage.core.CountryTimeZone
@@ -252,22 +253,67 @@ fun BottomSheetScope.TimeZonePickerBody(
 }
 
 @Composable
-fun BottomSheetScope.LanguagePickerBody(title: String, selectedCode: String, onBack: (() -> Unit)? = null, onPick: (String) -> Unit) {
+fun BottomSheetScope.LanguagePickerBody(
+    title: String,
+    selectedCodes: Collection<String>,
+    suggestedCodes: List<String>,
+    onBack: (() -> Unit)? = null,
+    onPick: (String) -> Unit,
+) {
     val languages = remember { Languages.ENGLISH_NAMES.keys.map(::contentLanguage) }
-    PickerBody(
-        title,
-        onBack,
-        "Search languages",
-        languages,
-        search = { all, query -> all.filter { it.matches(query) } },
-        isSelected = { it.code == selectedCode },
-    ) { language ->
+    val codesWhenOpened = remember { selectedCodes + suggestedCodes }
+    val shortList = (codesWhenOpened + selectedCodes).distinct().filter { it in Languages.ENGLISH_NAMES }.map(::contentLanguage)
+    var query by rememberSaveable { mutableStateOf("") }
+    var browsingAll by rememberSaveable { mutableStateOf(false) }
+    val text = query.trim()
+    val list = rememberLazyListState()
+    LaunchedEffect(text, browsingAll) { list.scrollToItem(0) }
+
+    @Composable
+    fun LanguageRow(language: Language) {
         PickerRow(
             language.autonym,
             supporting = language.englishName.takeIf { it != language.autonym },
-            selected = language.code == selectedCode,
+            selected = language.code in selectedCodes,
             onClick = { onPick(language.code) },
+            trailingText = language.code.uppercase(),
         )
+    }
+
+    ListBody(
+        header = {
+            PickerHeader(
+                if (browsingAll) "All Languages" else title,
+                onBack = if (browsingAll) ({ browsingAll = false }) else onBack,
+                Modifier.padding(horizontal = Spacing.md),
+            )
+        },
+        overlay = {
+            SearchField(
+                query,
+                { query = it },
+                placeholder = "Search languages",
+                modifier = Modifier.fillMaxWidth(),
+                trailing = if (query.isEmpty()) null else ({ IconButton(AppIcons.X, "Clear", onClick = { query = "" }) }),
+            )
+        },
+        state = list,
+    ) {
+        when {
+            text.isNotEmpty() -> items(languages.filter { it.matches(text) }, key = { it.code }) { LanguageRow(it) }
+            browsingAll -> items(languages, key = { it.code }) { LanguageRow(it) }
+            else -> {
+                items(shortList, key = { it.code }) { LanguageRow(it) }
+                item(key = "all") {
+                    ListRow(
+                        "All Languages",
+                        icon = AppIcons.Language,
+                        onClick = { browsingAll = true },
+                        trailing = { Icon(AppIcons.ChevronRight, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    )
+                }
+            }
+        }
     }
 }
 

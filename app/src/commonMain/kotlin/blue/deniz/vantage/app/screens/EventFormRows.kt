@@ -44,6 +44,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import blue.deniz.vantage.core.Languages
+import blue.deniz.vantage.core.codesLine
 import blue.deniz.vantage.core.isCancelled
 import blue.deniz.vantage.ui.ListRowGap
 import blue.deniz.vantage.ui.ListRowIconGap
@@ -71,9 +73,7 @@ import directory.evnt.Occurrence
 import directory.evnt.OpenEvnt
 import directory.evnt.Venue
 import directory.evnt.hasText
-import directory.evnt.textToEdit
 import directory.evnt.translate
-import directory.evnt.withEditedText
 import sh.calvin.reorderable.ReorderableColumn
 
 private val STATUS_OPTIONS = listOf<Pair<OpenEvnt.Status?, String>>(
@@ -218,6 +218,20 @@ internal fun PlaceRow(venue: Venue?, preferredLanguages: List<String>, onEdit: (
         supporting = venue.address.takeIf { name != null },
         onClick = onEdit,
         trailing = { RemoveButton("Remove Place", onRemove) },
+    )
+}
+
+@Composable
+internal fun HeldInLanguagesRow(codes: List<String>, onEdit: () -> Unit, onRemove: () -> Unit) {
+    if (codes.isEmpty()) {
+        ListRow("Add Languages", icon = AppIcons.Language, onClick = onEdit)
+        return
+    }
+    ListRow(
+        Languages.codesLine(codes),
+        icon = AppIcons.Language,
+        onClick = onEdit,
+        trailing = { RemoveButton("Remove Languages", onRemove) },
     )
 }
 

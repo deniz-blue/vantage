@@ -125,7 +125,7 @@ internal fun LinkSection(links: List<Component.Link>, preferredLanguages: List<S
 }
 
 @Composable
-private fun LinkButton(text: LinkText, onClick: () -> Unit, onLongClick: () -> Unit, enabled: Boolean) {
+internal fun LinkButton(text: LinkText, onClick: () -> Unit, onLongClick: () -> Unit, enabled: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()

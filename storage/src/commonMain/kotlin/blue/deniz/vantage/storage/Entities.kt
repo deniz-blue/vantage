@@ -37,6 +37,8 @@ data class EventCacheEntity(
     val parseError: EventError?,
     val revision: Revision,
     val fetchedAt: Instant?,
+    val fetchAttemptedAt: Instant? = null,
+    val fetchNotBefore: Instant? = null,
 )
 
 @Entity(

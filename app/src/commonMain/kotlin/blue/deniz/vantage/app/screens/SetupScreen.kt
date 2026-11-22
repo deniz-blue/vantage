@@ -63,7 +63,7 @@ import blue.deniz.vantage.app.rememberNotificationPermissionRequest
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.ui.BottomSheet
 import blue.deniz.vantage.ui.Button
-import blue.deniz.vantage.ui.CheckBoxIcon
+import blue.deniz.vantage.ui.ToggleSwitch
 import blue.deniz.vantage.ui.ContentMaxWidth
 import blue.deniz.vantage.app.ui.EventCard
 import blue.deniz.vantage.ui.Icon
@@ -87,7 +87,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 
-private enum class SetupStep { Welcome, Appearance, Notifications, SystemCalendars }
+private enum class SetupStep { Welcome, Appearance, Notifications, PhoneCalendars }
 
 private val MARK_RING_STOPS = arrayOf(
     0f to Color(0xFFFF4800),
@@ -117,7 +117,7 @@ fun SetupScreen(state: AppState) {
         SetupStep.entries.filter { step ->
             when (step) {
                 SetupStep.Notifications -> state.backgroundChecks != null
-                SetupStep.SystemCalendars -> state.calendars.deviceCalendars != null
+                SetupStep.PhoneCalendars -> state.calendars.deviceCalendars != null
                 else -> true
             }
         }
@@ -146,7 +146,7 @@ fun SetupScreen(state: AppState) {
                         SetupStep.Welcome -> WelcomeStep()
                         SetupStep.Appearance -> AppearanceStep(state)
                         SetupStep.Notifications -> NotificationsStep()
-                        SetupStep.SystemCalendars -> SystemCalendarsStep(state)
+                        SetupStep.PhoneCalendars -> PhoneCalendarsStep(state)
                     }
                 }
             }
@@ -387,7 +387,7 @@ private fun NotificationPreview(title: String, text: String, time: String) {
 }
 
 @Composable
-private fun ColumnScope.SystemCalendarsStep(state: AppState) {
+private fun ColumnScope.PhoneCalendarsStep(state: AppState) {
     val sync = state.calendars
     val device = sync.deviceCalendars
     var permitted by remember { mutableStateOf(device?.hasPermission() == true) }
@@ -396,7 +396,7 @@ private fun ColumnScope.SystemCalendarsStep(state: AppState) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     val subscribed = state.settings.subscribedCalendars
 
-    StepText("System Calendars", "You can sync events between Vantage and other apps.")
+    StepText("Phone Calendars", "You can sync events between Vantage and other apps.")
     CalendarFlowDiagram("Import", intoVantage = true, Modifier.align(Alignment.CenterHorizontally))
     ListSection(Modifier.padding(top = Spacing.md)) {
         val listed = deviceCalendars
@@ -412,7 +412,7 @@ private fun ColumnScope.SystemCalendarsStep(state: AppState) {
         if (state.phoneCalendarCopy != null) {
             PhoneCalendarCopyRow(state, onPermitted = { permitted = true })
         } else {
-            ListRow("Copy Events to Phone Calendar", icon = AppIcons.Copy, supporting = "Shows your events in other calendar apps", trailing = { CheckBoxIcon(false) }, onClick = {})
+            ListRow("Copy Events to Phone Calendar", icon = AppIcons.Copy, supporting = "Shows your events in other calendar apps", trailing = { ToggleSwitch(false) }, onClick = {})
         }
     }
     BottomSheet(visible = choosing && !deviceCalendars.isNullOrEmpty(), onDismiss = { choosing = false }) {

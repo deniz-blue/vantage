@@ -33,6 +33,7 @@ import blue.deniz.vantage.app.ui.EventTitle
 import blue.deniz.vantage.ui.MenuItem
 import blue.deniz.vantage.ui.Spacing
 import blue.deniz.vantage.ui.Text
+import blue.deniz.vantage.app.ui.discordSummary
 import blue.deniz.vantage.app.ui.markdownSummary
 import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
@@ -172,7 +173,8 @@ private fun EventActions(state: AppState, id: String?, event: ResolvedEvent, sco
             }
         }
         event.data?.let { data ->
-            CopyMenuItem("Copy Summary") { data.markdownSummary(formatting, state.preferredLanguages) }
+            if (shareLink != null) CopyMenuItem("Copy for Discord") { data.discordSummary(formatting, state.preferredLanguages, shareLink) }
+            else CopyMenuItem("Copy Summary") { data.markdownSummary(formatting, state.preferredLanguages) }
         }
         event.editLink?.let { link -> ActionButton("Share Editing Link", AppIcons.UserEdit) { share(link) } }
         if (id != null && event.isEditableHere) {
@@ -251,6 +253,19 @@ fun LinkActionsSheet(state: AppState) {
                 share(url)
             }
         }
+    }
+}
+
+@Composable
+fun ShareChoices(state: AppState, event: ResolvedEvent, link: String, onShare: () -> Unit) {
+    val share = rememberShareText()
+    Column {
+        ActionButton("Share", AppIcons.Share) {
+            onShare()
+            share(link)
+        }
+        CopyMenuItem("Copy Link") { link }
+        event.data?.let { data -> CopyMenuItem("Copy for Discord") { data.discordSummary(state.formatting, state.preferredLanguages, link) } }
     }
 }
 

@@ -127,10 +127,10 @@ private class MarkdownTreeReader(private val source: String) {
         Element.AUTOLINK -> node.child(Token.AUTOLINK)?.let(::textOf)?.let { listOf(style.copy(text = it, link = it)) }.orEmpty()
         GfmToken.GFM_AUTOLINK -> textOf(node).let { listOf(style.copy(text = it, link = if ("://" in it) it else "https://$it")) }
         Token.EMAIL_AUTOLINK -> textOf(node).removeSurrounding("<", ">").let { listOf(style.copy(text = it, link = "mailto:$it")) }
-        Token.EOL, Token.WHITE_SPACE -> listOf(style.copy(text = " "))
-        Token.HARD_LINE_BREAK -> listOf(style.copy(text = "\n"))
+        Token.WHITE_SPACE -> listOf(style.copy(text = " "))
+        Token.EOL -> listOf(style.copy(text = "\n"))
         Token.ESCAPED_BACKTICKS -> listOf(style.copy(text = textOf(node).replace("\\", "")))
-        Token.HTML_TAG, GfmToken.CHECK_BOX -> emptyList()
+        Token.HTML_TAG, Token.HARD_LINE_BREAK, Token.BLOCK_QUOTE, GfmToken.CHECK_BOX -> emptyList()
         Token.TEXT -> listOf(style.copy(text = unescaped(textOf(node))))
         else -> if (node.children.isEmpty()) listOf(style.copy(text = textOf(node))) else node.children.flatMap { inline(it, style) }
     }

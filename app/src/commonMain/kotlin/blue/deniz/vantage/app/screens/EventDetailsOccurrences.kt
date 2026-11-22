@@ -2,22 +2,23 @@ package blue.deniz.vantage.app.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import blue.deniz.vantage.core.CalendarMarks
 import blue.deniz.vantage.core.isCancelled
 import blue.deniz.vantage.core.isCancelledOn
-import blue.deniz.vantage.core.CalendarPeriod
 import blue.deniz.vantage.app.AppState
 import blue.deniz.vantage.app.CopyOptionsPage
 import blue.deniz.vantage.app.CopyOptionsRow
@@ -28,12 +29,14 @@ import blue.deniz.vantage.app.ui.EventFormatting
 import blue.deniz.vantage.ui.Icon
 import blue.deniz.vantage.ui.ListRow
 import blue.deniz.vantage.ui.Text
-import blue.deniz.vantage.app.ui.label
 import directory.evnt.Occurrence
+import directory.evnt.PartialDate
 import directory.evnt.OpenEvnt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import blue.deniz.vantage.ui.IconSize
 import blue.deniz.vantage.ui.Radius
+import blue.deniz.vantage.ui.Spacing
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.format.MonthNames
 import kotlinx.datetime.number
@@ -44,8 +47,7 @@ private val DETAIL_TILE_SIZE = 48.dp
 internal fun OccurrenceRows(state: AppState, eventTitle: String, eventData: OpenEvnt?, occurrences: List<Occurrence>, marks: CalendarMarks) {
     var shownIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     for ((index, occurrence) in occurrences.withIndex()) {
-        val periods = remember(occurrence, marks) { occurrence.start?.let { marks.periodsOn(it, occurrence.end) }.orEmpty() }
-        OccurrenceCard(occurrence, state.formatting, periods) {
+        OccurrenceCard(occurrence, state.formatting) {
             if (eventData != null && occurrence.activities.orEmpty().isNotEmpty()) state.navigator.open(Route.EventOccurrence(eventData, occurrence))
             else shownIndex = index
         }
@@ -58,19 +60,14 @@ internal fun OccurrenceRows(state: AppState, eventTitle: String, eventData: Open
     }
 }
 
-private fun activityCountLabel(count: Int) = if (count == 1) "1 activity" else "$count activities"
-
 @Composable
-private fun OccurrenceCard(occurrence: Occurrence, formatting: EventFormatting, periods: List<CalendarPeriod>, onOpen: () -> Unit) {
+private fun OccurrenceCard(occurrence: Occurrence, formatting: EventFormatting, onOpen: () -> Unit) {
     val text = formatting.occurrenceText(occurrence)
+    val time = formatting.occurrenceTimeText(occurrence, showsStatedTime = false)
     val cancelled = occurrence.isCancelled
     val activityCount = occurrence.activities.orEmpty().size
-    val supporting = listOfNotNull(
-        text.supporting,
-        "Cancelled".takeIf { cancelled },
-        activityCount.takeIf { it > 0 }?.let(::activityCountLabel),
-        periods.takeIf { it.isNotEmpty() }?.joinToString(" and ", prefix = "During ") { it.label },
-    ).joinToString(" · ").ifEmpty { null }
+    val decoration = TextDecoration.LineThrough.takeIf { cancelled }
+    val supporting = if (time == null) text.supporting else (occurrence.start as? PartialDate.Time)?.let(formatting::statedTimeText)
     ListRow(
         text.headline,
         leading = { DateTile(occurrence.start?.let(formatting::localDateOrNull)) },
@@ -78,7 +75,17 @@ private fun OccurrenceCard(occurrence: Occurrence, formatting: EventFormatting, 
         enabled = !cancelled || activityCount > 0,
         onClick = onOpen.takeIf { occurrence.start != null || activityCount > 0 },
         trailing = { if (activityCount > 0) Icon(AppIcons.ChevronRight) },
+        underHeadline = time?.let { { OccurrenceTime(it, decoration) } },
+        headlineDecoration = decoration,
     )
+}
+
+@Composable
+private fun OccurrenceTime(time: String, decoration: TextDecoration?) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Icon(AppIcons.Clock, size = IconSize.xs, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(time, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum", textDecoration = decoration))
+    }
 }
 
 @Composable

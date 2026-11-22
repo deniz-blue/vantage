@@ -42,7 +42,6 @@ import blue.deniz.vantage.ui.BottomSheet
 import blue.deniz.vantage.ui.BottomSheetFrame
 import blue.deniz.vantage.ui.BottomSheetScope
 import blue.deniz.vantage.ui.Icon
-import blue.deniz.vantage.ui.IconSize
 import blue.deniz.vantage.ui.ListRow
 import blue.deniz.vantage.ui.ListUnderOverlay
 import blue.deniz.vantage.ui.MenuItem
@@ -54,7 +53,6 @@ import blue.deniz.vantage.app.ui.ChoicePill
 import blue.deniz.vantage.app.ui.InclusionChoice
 import blue.deniz.vantage.app.ui.PillIconButton
 import blue.deniz.vantage.app.ui.TagPalette
-import blue.deniz.vantage.ui.Text
 import blue.deniz.vantage.ui.TextInput
 import blue.deniz.vantage.app.ui.leastUsedTagColor
 import blue.deniz.vantage.app.ui.tagColor
@@ -87,7 +85,7 @@ fun EventTags(state: AppState, eventId: String) {
     val shown = (tagsByEvent ?: return)[eventId].orEmpty()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         for (tag in shown) ChoicePill(tag.name, InclusionChoice.Off, tagColor(tag.color), onClick = { choosing = true })
-        PillIconButton(AppIcons.Plus, "Add Tag", onClick = { choosing = true })
+        PillIconButton(AppIcons.Tag, "Add Tag", onClick = { choosing = true })
     }
     BottomSheetFrame(visible = choosing, onDismiss = { choosing = false }) { EventTagPickerBody(state, setOf(eventId)) }
 }

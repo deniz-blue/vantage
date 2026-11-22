@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import blue.deniz.vantage.ui.ListRow
-import blue.deniz.vantage.ui.CheckBoxIcon
+import blue.deniz.vantage.ui.ToggleSwitch
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.ui.ScreenHeader
 import blue.deniz.vantage.ui.Button
@@ -150,7 +150,7 @@ private fun TestEventRows(state: AppState, scope: CoroutineScope) {
     ListRow(
         "Show Test Events",
         supporting = testEventCountLabel(testEventCount),
-        trailing = { CheckBoxIcon(shown) },
+        trailing = { ToggleSwitch(shown) },
         onClick = { state.changeTestEventsShown(!shown) },
     )
     MenuItem("Remove Test Events", onClick = { scope.launch { state.store.removeTestEvents() } })

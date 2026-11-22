@@ -1,5 +1,9 @@
 package blue.deniz.vantage.app.screens
 
+import blue.deniz.vantage.ui.ListRowIconGap
+import blue.deniz.vantage.core.Languages
+import blue.deniz.vantage.core.codesLine
+import blue.deniz.vantage.core.heldInLanguages
 import blue.deniz.vantage.app.ui.color
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -73,7 +77,9 @@ import androidx.compose.ui.draw.clip
 import blue.deniz.vantage.ui.Icon
 import blue.deniz.vantage.ui.Radius
 import blue.deniz.vantage.app.ui.describe
-import blue.deniz.vantage.app.rememberShareText
+import blue.deniz.vantage.app.ShareChoices
+import blue.deniz.vantage.ui.BottomSheet
+import androidx.compose.runtime.saveable.rememberSaveable
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.ui.Button
 import blue.deniz.vantage.ui.Card
@@ -148,13 +154,17 @@ fun EventDetailsScreen(state: AppState, id: String) {
         state,
         current,
         actions = {
-            if (current?.isEditableHere == true) {
-                IconButton(AppIcons.Pencil, "Edit", onClick = { state.navigator.open(Route.EditEvent(id)) })
-            }
-            ShareButton(current?.source)
             IconButton(AppIcons.DotsVertical, "More", onClick = { current?.let(state::openActionsSheet) ?: state.openActionsSheet(id) })
         },
-        tags = { EventTags(state, id) },
+        tags = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { EventTags(state, id) }
+                if (current?.isEditableHere == true) {
+                    IconButton(AppIcons.Pencil, "Edit", onClick = { state.navigator.open(Route.EditEvent(id)) })
+                }
+                ShareButton(state, current)
+            }
+        },
         changes = {
             PendingUploadRow(state, id)
             UnseenChanges(state, id)
@@ -165,10 +175,13 @@ fun EventDetailsScreen(state: AppState, id: String) {
 }
 
 @Composable
-private fun ShareButton(source: EventSource?) {
-    val share = rememberShareText()
-    val link = source?.let(EventsLink::shareLinkTo) ?: return
-    IconButton(AppIcons.Share, "Share", onClick = { share(link) })
+private fun ShareButton(state: AppState, event: ResolvedEvent?) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val link = event?.source?.let(EventsLink::shareLinkTo) ?: return
+    IconButton(AppIcons.Share, "Share", onClick = { choosing = true })
+    BottomSheet(visible = choosing, onDismiss = { choosing = false }) {
+        ShareChoices(state, event, link, onShare = { choosing = false })
+    }
 }
 
 @Composable
@@ -266,7 +279,7 @@ private fun RemoteEventDetails(state: AppState, linked: ResolvedEvent, onStoredC
     }
     LaunchedEffect(event) { event?.let { state.store.findStoredCopyId(it) }?.let(onStoredCopyFound) }
     EventDetailsLayout(state, event, actions = {
-        ShareButton(event?.source)
+        ShareButton(state, event)
         event?.let { resolved -> IconButton(AppIcons.DotsVertical, "More", onClick = { state.openActionsSheet(resolved) }) }
     }, importAction = {
         event?.let { resolved -> AddToMyEventsButton(state, resolved) }
@@ -316,6 +329,8 @@ private fun EventDetailsLayout(
     val marks = rememberCalendarMarks(state, shown = true)
     val cover = remember(event?.data) { event?.data?.shownSplashMedia() }
     val title = event?.data?.translatedName(state.preferredLanguages) ?: UNTITLED_EVENT.takeIf { event != null }
+    val next = remember(event?.data, state.now) { event?.data?.nextOrLastOccurrenceAt(state.now) }
+    val whenNext = next?.let { formatting.relativeWhen(it, event?.data?.statusOn(it), state.now) }
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     var titleRowHeight by remember { mutableIntStateOf(0) }
@@ -359,6 +374,7 @@ private fun EventDetailsLayout(
             }
             EventPageHeader(
                 title = title,
+                whenNext = whenNext,
                 cover = cover,
                 coverHeight = shownCoverHeight + pullStretch,
                 refreshPullFraction = if (onRefresh != null) pull.distanceFraction else 0f,
@@ -396,6 +412,7 @@ private fun EventArtViewer(media: Media, preferredLanguages: List<String>, artMo
 @Composable
 private fun EventPageHeader(
     title: String?,
+    whenNext: String?,
     cover: Media?,
     coverHeight: Dp,
     refreshPullFraction: Float,
@@ -448,13 +465,15 @@ private fun EventPageHeader(
                 ) {
                     IconButton(AppIcons.ArrowLeft, "Back", onClick = onBack)
                     if (loading) Spinner(IconSize.md, contentColor)
-                    Text(
-                        title.orEmpty(),
-                        Modifier.weight(1f),
-                        color = contentColor,
-                        fontWeight = FontWeight.Bold,
-                        style = if (title.orEmpty().length > LONG_HEADER_TITLE_LENGTH) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            title.orEmpty(),
+                            color = contentColor,
+                            fontWeight = FontWeight.Bold,
+                            style = if (title.orEmpty().length > LONG_HEADER_TITLE_LENGTH) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                        )
+                        whenNext?.let { Text(it, color = if (cover != null) contentColor else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
+                    }
                     actions()
                 }
             }
@@ -482,8 +501,8 @@ private fun EventPageBody(
     val data = event.data
     val occurrences = remember(data) { data?.occurrences.orEmpty().sortedByStart() }
     val next = remember(data, now) { data?.nextOrLastOccurrenceAt(now) }
-    Column(modifier) {
-        EventHeadline(data?.statusOn(next), next, formatting, now)
+    Column(modifier.padding(top = Spacing.sm)) {
+        EventHeadline(data?.statusOn(next))
         Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             tags()
             changes()
@@ -493,10 +512,10 @@ private fun EventPageBody(
         val links = data?.components.orEmpty().filterIsInstance<Component.Link>()
         val related = rememberRelatedEvents(state, event)
         val whenAndWhere = @Composable {
-            ListSection(Modifier.padding(top = Spacing.sm)) {
+            if (occurrences.isNotEmpty()) ListSection(Modifier.padding(top = Spacing.sm)) {
                 OccurrenceRows(state, data?.translatedName(preferredLanguages) ?: UNTITLED_EVENT, data, occurrences, marks)
-                data?.venue?.let { VenueCard(it, preferredLanguages) }
             }
+            data?.venue?.let { venue -> ListSection(Modifier.padding(top = Spacing.sm)) { VenueCard(venue, preferredLanguages) } }
         }
         if (wide) {
             Row {
@@ -521,21 +540,21 @@ private fun EventPageBody(
 }
 
 @Composable
-private fun EventHeadline(status: OpenEvnt.Status?, next: Occurrence?, formatting: EventFormatting, now: Instant) {
-    val start = next?.start
-    val parts = listOfNotNull(
-        status?.label,
-        start?.let(formatting::localDateOrNull)?.let(formatting::relativeDay),
-        next?.let { formatting.formatStartingSoon(it, now, status) },
-    )
-    if (parts.isEmpty()) return
+private fun EventHeadline(status: OpenEvnt.Status?) {
+    if (status == null) return
     Text(
-        parts.joinToString(" · "),
-        Modifier.padding(start = Spacing.md, end = Spacing.md, top = Spacing.sm),
-        color = status?.color ?: MaterialTheme.colorScheme.primary,
+        status.label,
+        Modifier.padding(horizontal = Spacing.md),
+        color = status.color,
         style = MaterialTheme.typography.labelLarge,
     )
 }
+
+private fun EventFormatting.relativeWhen(next: Occurrence, status: OpenEvnt.Status?, now: Instant): String? =
+    listOfNotNull(
+        next.start?.let(::localDateOrNull)?.let(::relativeDay),
+        formatStartingSoon(next, now, status),
+    ).joinToString(" · ").ifEmpty { null }
 
 @Composable
 private fun SectionLabel(text: String, atColumnTop: Boolean = false) {
@@ -578,7 +597,8 @@ private fun OpenEvnt.descriptionTexts(preferredLanguages: List<String>) = compon
 @Composable
 private fun Description(data: OpenEvnt, preferredLanguages: List<String>, onLinkClick: (url: String) -> Unit) {
     val texts = remember(data, preferredLanguages) { data.descriptionTexts(preferredLanguages) }
-    if (texts.isEmpty()) return
+    val languages = remember(data) { data.heldInLanguages() }
+    if (texts.isEmpty() && languages.isEmpty()) return
     SectionLabel("About")
     SelectionContainer {
         Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -586,6 +606,15 @@ private fun Description(data: OpenEvnt, preferredLanguages: List<String>, onLink
                 is DescriptionText.Plain -> Text(text.text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                 is DescriptionText.Formatted -> MarkdownView(text.blocks, onLinkClick)
             }
+            if (languages.isNotEmpty()) HeldInLanguagesLine(languages)
         }
+    }
+}
+
+@Composable
+private fun HeldInLanguagesLine(codes: List<String>) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ListRowIconGap)) {
+        Icon(AppIcons.Language, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(Languages.codesLine(codes), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
 }

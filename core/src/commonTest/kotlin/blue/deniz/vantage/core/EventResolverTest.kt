@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private val CALENDAR = listOf(
@@ -55,6 +56,32 @@ class EventResolverTest {
         assertEquals(EventError.Kind.Fetch, refreshed.fetchError?.kind)
         assertEquals(404, refreshed.fetchError?.status)
         assertNull(refreshed.parseError)
+    }
+
+    @Test
+    fun aRefreshAsksWhetherTheEventChangedAndKeepsItWhenNot() = runTest {
+        val server = FakeServer(mapOf("https://example.com/a.json" to { request ->
+            if (request.headers[HttpHeaders.IfNoneMatch] == "\"v1\"") respond("", HttpStatusCode.NotModified) else respond(OPENEVNT)
+        }))
+        val old = server.resolver().parse(
+            ResolvedEvent(source = EventSource.Http("https://example.com/a.json"), format = EventFormat.OpenEvnt, raw = OPENEVNT, revision = Revision(etag = "\"v1\"")),
+        )
+        val refreshed = server.resolver().refresh(old)
+        assertEquals(OPENEVNT, refreshed.raw)
+        assertEquals(old.data, refreshed.data)
+        assertEquals(FixedClock.now(), refreshed.updatedAt)
+        assertNull(refreshed.error)
+    }
+
+    @Test
+    fun aFailedRefreshRemembersWhenTheServerSaidToComeBack() = runTest {
+        val server = FakeServer(mapOf("https://example.com/a.json" to { respond("busy", HttpStatusCode.ServiceUnavailable, headersOf(HttpHeaders.RetryAfter, "120")) }))
+        val old = server.resolver().parse(ResolvedEvent(source = EventSource.Http("https://example.com/a.json"), format = EventFormat.OpenEvnt, raw = OPENEVNT))
+        val refreshed = server.resolver().refresh(old)
+        assertEquals(503, refreshed.fetchError?.status)
+        assertEquals(FixedClock.now(), refreshed.fetchAttemptedAt)
+        assertEquals(FixedClock.now() + 120.seconds, refreshed.fetchNotBefore)
+        assertNull(refreshed.updatedAt)
     }
 
     @Test

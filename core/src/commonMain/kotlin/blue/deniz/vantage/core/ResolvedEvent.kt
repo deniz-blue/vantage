@@ -13,6 +13,8 @@ data class ResolvedEvent(
     val parseError: EventError? = null,
     val revision: Revision = Revision(),
     val updatedAt: Instant? = null,
+    val fetchAttemptedAt: Instant? = null,
+    val fetchNotBefore: Instant? = null,
     val editToken: String? = null,
 ) {
     val error get() = fetchError ?: parseError

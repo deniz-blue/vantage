@@ -1,5 +1,8 @@
 package blue.deniz.vantage.core
 
+import directory.evnt.Component
+import directory.evnt.OpenEvnt
+
 data class Language(val code: String, val autonym: String, val englishName: String) {
     val autonymWithEnglishName get() = if (autonym == englishName) autonym else "$autonym · $englishName"
 
@@ -196,6 +199,24 @@ object Languages {
 
     fun of(code: String, autonym: String?): Language {
         val englishName = ENGLISH_NAMES[code] ?: code
-        return Language(code, autonym ?: englishName, englishName)
+        return Language(code, autonym?.replaceFirstChar { it.titlecase() } ?: englishName, englishName)
     }
+}
+
+fun OpenEvnt.heldInLanguages(): List<String> =
+    components.orEmpty().filterIsInstance<Component.Languages>().flatMap { component -> component.languages.map { it.code } }.distinct()
+
+fun Languages.codesLine(codes: List<String>): String = codes.joinToString(" · ") { it.uppercase() }
+
+fun OpenEvnt.withHeldInLanguages(codes: List<String>): OpenEvnt {
+    val current = components.orEmpty()
+    val index = current.indexOfFirst { it is Component.Languages }
+    val replacement = codes.takeIf { it.isNotEmpty() }?.let { Component.Languages(it.map(Component.Languages::Language)) }
+    if (index < 0) return if (replacement == null) this else copy(components = current + replacement)
+    return copy(components = current.mapIndexedNotNull { i, component -> if (i == index) replacement else component.takeUnless { it is Component.Languages } })
+}
+
+fun OpenEvnt.withHeldInLanguageToggled(code: String): OpenEvnt {
+    val codes = heldInLanguages()
+    return withHeldInLanguages(if (code in codes) codes - code else codes + code)
 }

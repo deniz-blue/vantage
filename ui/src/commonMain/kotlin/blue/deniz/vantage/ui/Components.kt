@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
@@ -57,6 +58,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +75,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.Dp
@@ -94,6 +98,15 @@ val ListRowHeight = 44.dp
 val ListRowPadding = Spacing.sm
 val ListRowIconGap = ListRowPadding
 private val LIST_ROW_HEIGHT_WITH_SUPPORTING = 60.dp
+private val TOGGLE_SWITCH_WIDTH = 44.dp
+private val TOGGLE_SWITCH_HEIGHT = 26.dp
+private val TOGGLE_SWITCH_INSET = 3.dp
+private val TOGGLE_SWITCH_KNOB = TOGGLE_SWITCH_HEIGHT - TOGGLE_SWITCH_INSET * 2
+private const val TOGGLE_SWITCH_OFF_TRACK_ALPHA = 0.18f
+private const val TOGGLE_SWITCH_OFF_KNOB_ALPHA = 0.7f
+private val CHECK_BOX_MARK_SIZE = 16.dp
+private val CHECK_BOX_BORDER = 2.dp
+private val CHECK_BOX_SHAPE = RoundedCornerShape(6.dp)
 
 @Composable
 fun Text(
@@ -290,6 +303,8 @@ fun ListRow(
     elevation: Dp = 0.dp,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    underHeadline: (@Composable () -> Unit)? = null,
+    headlineDecoration: TextDecoration? = null,
 ) {
     val inSection = LocalListSection.current != null
     val clickable = onClick != null || onLongClick != null
@@ -321,7 +336,7 @@ fun ListRow(
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .then(box)
             .semantics(mergeDescendants = true) {}
-            .heightIn(min = if (supporting == null) ListRowHeight else LIST_ROW_HEIGHT_WITH_SUPPORTING)
+            .heightIn(min = if (supporting == null && underHeadline == null) ListRowHeight else LIST_ROW_HEIGHT_WITH_SUPPORTING)
             .padding(ListRowPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -332,16 +347,27 @@ fun ListRow(
             Spacer(Modifier.width(ListRowIconGap))
         }
         Column(Modifier.weight(1f)) {
-            Text(headline, color = color, maxLines = 2, style = MaterialTheme.typography.bodyLarge)
+            Text(headline, color = color, maxLines = 2, style = MaterialTheme.typography.bodyLarge.copy(textDecoration = headlineDecoration))
+            underHeadline?.invoke()
             supporting?.let {
                 Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (trailing != null) Spacer(Modifier.width(Spacing.sm))
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
-            trailing?.invoke()
+        if (trailing != null) {
+            Spacer(Modifier.width(Spacing.sm))
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                Row(Modifier.overhangVertically(ListRowPadding), verticalAlignment = Alignment.CenterVertically) { trailing() }
+            }
         }
     }
+}
+
+private fun Modifier.overhangVertically(amount: Dp) = layout { measurable, constraints ->
+    val overhang = amount.roundToPx() * 2
+    val maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + overhang else constraints.maxHeight
+    val placeable = measurable.measure(constraints.copy(maxHeight = maxHeight))
+    val height = (placeable.height - overhang).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(placeable.width, height) { placeable.place(0, (height - placeable.height) / 2) }
 }
 
 @Composable
@@ -391,10 +417,29 @@ fun LoadingSpinner(modifier: Modifier = Modifier, progress: Float? = null) {
 
 @Composable
 fun CheckBoxIcon(checked: Boolean) {
-    Icon(
-        if (checked) AppIcons.CheckBox else AppIcons.CheckBoxBlank,
-        tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (checked) colors.primary else Color.Transparent)
+    val edge by animateColorAsState(if (checked) colors.primary else colors.onSurfaceVariant)
+    Box(
+        Modifier.size(IconSize.md).background(fill, CHECK_BOX_SHAPE).border(CHECK_BOX_BORDER, edge, CHECK_BOX_SHAPE),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) Icon(AppIcons.Check, size = CHECK_BOX_MARK_SIZE, tint = Color.White)
+    }
+}
+
+@Composable
+fun ToggleSwitch(on: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val knobOffset by animateDpAsState(if (on) TOGGLE_SWITCH_WIDTH - TOGGLE_SWITCH_HEIGHT else 0.dp)
+    val track by animateColorAsState(if (on) colors.primary else colors.onSurface.copy(alpha = TOGGLE_SWITCH_OFF_TRACK_ALPHA))
+    val knob by animateColorAsState(if (on) Color.White else colors.onSurface.copy(alpha = TOGGLE_SWITCH_OFF_KNOB_ALPHA))
+    Box(
+        Modifier.size(TOGGLE_SWITCH_WIDTH, TOGGLE_SWITCH_HEIGHT).background(track, CircleShape).padding(TOGGLE_SWITCH_INSET),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.offset(x = knobOffset).size(TOGGLE_SWITCH_KNOB).background(knob, CircleShape))
+    }
 }
 
 @Composable

@@ -14,10 +14,22 @@ class MarkdownTest {
     private fun plain(text: String) = MarkdownSpan(text)
 
     @Test
-    fun paragraphsJoinSoftLineBreaksAndKeepHardOnes() {
+    fun paragraphsBreakAtEveryNewline() {
         assertEquals(
-            listOf(Paragraph(listOf(plain("one two\nthree"))), Paragraph(listOf(plain("four")))),
+            listOf(Paragraph(listOf(plain("one\ntwo\nthree"))), Paragraph(listOf(plain("four")))),
             Markdown.parse("one\ntwo  \nthree\n\nfour"),
+        )
+        assertEquals(listOf(Paragraph(listOf(plain("one\ntwo")))), Markdown.parse("one\\\ntwo"))
+    }
+
+    @Test
+    fun quoteAndListContinuationLinesBreak() {
+        assertEquals(
+            listOf(
+                Quote(listOf(Paragraph(listOf(plain("first\nsecond"))))),
+                BulletList(listOf(MarkdownListItem(listOf(Paragraph(listOf(plain("item\nmore"))))))),
+            ),
+            Markdown.parse("> first\n> second\n\n- item\n  more"),
         )
     }
 

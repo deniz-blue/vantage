@@ -10,6 +10,7 @@ import blue.deniz.vantage.core.shownOccurrences
 import blue.deniz.vantage.ui.AppIcons
 import directory.evnt.Component
 import directory.evnt.OpenEvnt
+import directory.evnt.PartialDate
 import directory.evnt.Venue
 import directory.evnt.groupDates
 import directory.evnt.hasText
@@ -17,6 +18,7 @@ import directory.evnt.translate
 
 private const val CARD_DATE_GROUP_LIMIT = 3
 private const val COPIED_SUMMARY_DATE_GROUP_LIMIT = 5
+private const val EVENTS_LINK_TEXT = "Open in Vantage · add to calendar"
 
 const val UNTITLED_EVENT = "Untitled Event"
 
@@ -80,14 +82,18 @@ fun OpenEvnt.venueLine(preferredLanguages: List<String>): String? {
     return venue.name.takeIf { it.hasText() }?.translate(preferredLanguages) ?: venue.addressLine(preferredLanguages) ?: "Unnamed Place"
 }
 
-data class LinkText(val headline: String, val supporting: String?)
-
-fun Component.Link.linkText(preferredLanguages: List<String>): LinkText {
-    val name = name.takeIf { it.hasText() }?.translate(preferredLanguages)
-    val address = url.substringAfter("://").removePrefix("www.").trimEnd('/')
-    val host = address.substringBefore('/')
-    return if (name != null) LinkText(name, host) else LinkText(host, address.takeIf { it != host })
+data class LinkText(val headline: String, val supporting: String?) {
+    companion object {
+        fun of(url: String, name: String?): LinkText {
+            val address = url.substringAfter("://").removePrefix("www.").trimEnd('/')
+            val host = address.substringBefore('/')
+            return if (name != null) LinkText(name, host) else LinkText(host, address.takeIf { it != host })
+        }
+    }
 }
+
+fun Component.Link.linkText(preferredLanguages: List<String>): LinkText =
+    LinkText.of(url, name.takeIf { it.hasText() }?.translate(preferredLanguages))
 
 fun OpenEvnt.cardLines(formatting: EventFormatting, preferredLanguages: List<String>): List<SummaryLine> = buildList {
     val groups = groupDates(shownOccurrences())
@@ -100,9 +106,31 @@ fun OpenEvnt.cardLines(formatting: EventFormatting, preferredLanguages: List<Str
     venueLine(preferredLanguages)?.let { add(SummaryLine(SummaryLineKind.Venue, it)) }
 }
 
-fun OpenEvnt.markdownSummary(formatting: EventFormatting, preferredLanguages: List<String>): String {
+fun OpenEvnt.markdownSummary(formatting: EventFormatting, preferredLanguages: List<String>): String =
+    markdownSummary(preferredLanguages, summaryLines(formatting, preferredLanguages, COPIED_SUMMARY_DATE_GROUP_LIMIT))
+
+fun OpenEvnt.discordSummary(formatting: EventFormatting, preferredLanguages: List<String>, link: String): String {
+    val lines = discordTimestampLines(preferredLanguages) ?: summaryLines(formatting, preferredLanguages, COPIED_SUMMARY_DATE_GROUP_LIMIT)
+    return markdownSummary(preferredLanguages, lines) + "\n-# [$EVENTS_LINK_TEXT](<$link>)"
+}
+
+private fun OpenEvnt.markdownSummary(preferredLanguages: List<String>, lines: List<SummaryLine>): String {
     val title = translatedName(preferredLanguages) ?: UNTITLED_EVENT
     val statusText = status?.let { " (${it.label})" }.orEmpty()
-    val lines = summaryLines(formatting, preferredLanguages, COPIED_SUMMARY_DATE_GROUP_LIMIT)
     return (listOf("**$title**$statusText") + lines.map { "${it.kind.emoji} ${it.text}" }).joinToString("\n")
 }
+
+private fun OpenEvnt.discordTimestampLines(preferredLanguages: List<String>): List<SummaryLine>? {
+    val occurrence = shownOccurrences().singleOrNull() ?: return null
+    val start = occurrence.start as? PartialDate.Time ?: return null
+    val end = (occurrence.end as? PartialDate.Time)?.let { end ->
+        discordTimestamp(end, if (end.toLocalDate() == start.toLocalDate()) 't' else 'f')
+    }
+    return listOfNotNull(
+        venueLine(preferredLanguages)?.let { SummaryLine(SummaryLineKind.Venue, it) },
+        SummaryLine(SummaryLineKind.Date, "${discordTimestamp(start, 'D')} · ${discordTimestamp(start, 'R')}"),
+        SummaryLine(SummaryLineKind.Time, listOfNotNull(discordTimestamp(start, 't'), end).joinToString(" – ")),
+    )
+}
+
+private fun discordTimestamp(date: PartialDate.Time, style: Char) = "<t:${date.startInstant.epochSeconds}:$style>"

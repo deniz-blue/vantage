@@ -10,12 +10,13 @@ import kotlinx.datetime.LocalDate
 
 private val SETTINGS_PAGES = mapOf(
     "appearance" to Route.AppearanceSettings,
+    "language-and-region" to Route.LanguageAndRegionSettings,
     "notifications" to Route.NotificationSettings,
     "backup" to Route.BackupSettings,
     "sync" to Route.SyncSettings,
     "home" to Route.HomeSettings,
     "tags" to Route.TagSettings,
-    "calendars" to Route.SystemCalendarSettings,
+    "calendars" to Route.PhoneCalendarSettings,
     "following" to Route.FollowingSettings,
     "about" to Route.About,
     "developer-tools" to Route.DeveloperTools,
@@ -35,8 +36,8 @@ val Route.webAddress: String?
         is Route.EventFromLink -> withQuery("/event", "url" to intent.url, "at" to intent.at, "data" to intent.data)
         is Route.CreateEvent -> withQuery("/new", "text" to sharedText, "day" to day?.toString())
         Route.Setup -> "/setup"
-        Route.AppearanceSettings, Route.NotificationSettings, Route.BackupSettings, Route.SyncSettings,
-        Route.HomeSettings, Route.TagSettings, Route.SystemCalendarSettings, Route.FollowingSettings, Route.About, Route.DeveloperTools -> "/settings/" + SETTINGS_PAGES.entries.first { it.value == this }.key
+        Route.AppearanceSettings, Route.LanguageAndRegionSettings, Route.NotificationSettings, Route.BackupSettings, Route.SyncSettings,
+        Route.HomeSettings, Route.TagSettings, Route.PhoneCalendarSettings, Route.FollowingSettings, Route.About, Route.DeveloperTools -> "/settings/" + SETTINGS_PAGES.entries.first { it.value == this }.key
         is Route.Feed -> when (val feed = feed) {
             is EventFeed.OpenEvntIndex -> withQuery("/feed", "type" to "index", "url" to feed.url)
             is EventFeed.AtRepository -> withQuery("/feed", "type" to "at", "repo" to feed.repo, "collection" to feed.collection)

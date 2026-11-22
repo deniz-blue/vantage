@@ -1,6 +1,15 @@
 package blue.deniz.vantage.app.screens
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import blue.deniz.vantage.ui.IconSize
+import blue.deniz.vantage.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -8,9 +17,10 @@ import androidx.compose.ui.unit.dp
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.app.ui.icon
 import blue.deniz.vantage.app.ui.EventFormatting
+import blue.deniz.vantage.app.ui.LinkText
 import blue.deniz.vantage.ui.Icon
-import blue.deniz.vantage.ui.ListRow
 import blue.deniz.vantage.ui.ListSection
+import blue.deniz.vantage.ui.SectionTitle
 import blue.deniz.vantage.ui.Spacing
 import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
@@ -24,23 +34,31 @@ internal fun DataSection(event: ResolvedEvent, formatting: EventFormatting, onOp
     val uriHandler = LocalUriHandler.current
     val updatedAt = event.updatedAt?.toLocalDateTime(formatting.timeZone)
     val sources = event.data?.components.orEmpty().filterIsInstance<Component.Source>()
-    ListSection(Modifier.padding(top = if (atColumnTop) 0.dp else Spacing.md), title = "Data") {
-        ListRow(
-            "${sourceLabelOf(event.source)} · ${formatLabelOf(event.format)}",
-            icon = event.source.icon,
-            supporting = if (updatedAt == null) "Last Updated: Unknown"
-            else "Last Updated: ${formatting.formatDay(updatedAt.date)} ${formatting.formatClock(updatedAt.time)}",
-        )
-        sources.forEachIndexed { index, source ->
-            ListRow(
-                if (sources.size > 1) "Source Link ${index + 1}" else "Source Link",
-                alignWithIcons = true,
-                supporting = source.url.substringAfter("://"),
+    SectionTitle("Data", Modifier.padding(start = Spacing.md, end = Spacing.md, top = (if (atColumnTop) 0.dp else Spacing.md) + Spacing.sm, bottom = Spacing.xs))
+    Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        DataLine(event.source.icon, "Source", sourceLabelOf(event.source))
+        DataLine(AppIcons.Database, "Format", formatLabelOf(event.format))
+        DataLine(AppIcons.Clock, "Last Updated", updatedAt?.let { "${formatting.formatDay(it.date)} ${formatting.formatClock(it.time)}" } ?: "Unknown")
+    }
+    if (sources.isNotEmpty()) ListSection(Modifier.padding(top = Spacing.sm)) {
+        for (source in sources) {
+            LinkButton(
+                LinkText.of(source.url, name = null),
                 onClick = { uriHandler.openUri(source.url) },
                 onLongClick = { onOpenLinkActions(source.url) },
-                trailing = { Icon(AppIcons.ExternalLink) },
+                enabled = true,
             )
         }
+    }
+}
+
+@Composable
+private fun DataLine(icon: ImageVector, label: String, value: String) {
+    val style = MaterialTheme.typography.bodyMedium
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Icon(icon, size = IconSize.sm, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("$label:", fontWeight = FontWeight.Bold, style = style)
+        Text(value, Modifier.weight(1f, fill = false), style = style)
     }
 }
 
@@ -63,4 +81,5 @@ private fun formatLabelOf(format: EventFormat) = when (format) {
     EventFormat.OpenEvnt -> "Open Evnt"
     EventFormat.ICalendar -> "iCalendar (ICS)"
     EventFormat.CommunityLexicon -> "Community Lexicon"
+    EventFormat.SchemaOrg -> "schema.org"
 }

@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Cloud
@@ -90,7 +89,6 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.automirrored.filled.List as FilledList
 import androidx.compose.material.icons.filled.CalendarMonth as FilledCalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle as FilledCheckCircle
 import androidx.compose.material.icons.filled.Home as FilledHome
 import androidx.compose.material.icons.filled.Map as FilledMap
 import androidx.compose.material.icons.filled.Settings as FilledSettings
@@ -130,8 +128,6 @@ object AppIcons {
     val CheckBoxBlank = Icons.Outlined.CheckBoxOutlineBlank
     val Check = Icons.Outlined.Check
     val Minus = Icons.Outlined.Remove
-    val Circle = Icons.Outlined.RadioButtonUnchecked
-    val CheckCircle = Icons.Filled.FilledCheckCircle
     val SelectAll = Icons.Outlined.SelectAll
     val Copy = Icons.Outlined.ContentCopy
     val Braces = Icons.Outlined.DataObject

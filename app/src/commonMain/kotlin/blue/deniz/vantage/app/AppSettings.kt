@@ -6,12 +6,16 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import blue.deniz.vantage.ui.TypographyStyle
+import blue.deniz.vantage.core.StartReminderSettings
 import blue.deniz.vantage.core.SubscribedCalendar
 import kotlinx.datetime.IllegalTimeZoneException
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 const val DEFAULT_CONTENT_LANGUAGE = "en"
 private const val CONTENT_LANGUAGE_KEY = "contentLanguage"
@@ -20,6 +24,9 @@ private const val HOME_TILES_KEY = "homeTiles"
 private const val SUBSCRIBED_CALENDARS_KEY = "subscribedCalendars"
 private const val TEST_EVENTS_SHOWN_KEY = "testEventsShown"
 private const val NOTIFIES_ABOUT_CHANGES_KEY = "notifiesAboutChanges"
+private const val START_REMINDER_LEADS_KEY = "startReminderLeadMinutes"
+private const val DAY_ONLY_START_REMINDER_TIME_KEY = "dayOnlyStartReminderTime"
+private const val SHOWS_ONGOING_EVENT_KEY = "showsOngoingEvent"
 private const val COPIES_EVENTS_TO_PHONE_CALENDAR_KEY = "copiesEventsToPhoneCalendar"
 private const val THEME_ACCENT_KEY = "themeAccent"
 private const val MY_LOCATION_KEY = "myLocation"
@@ -59,6 +66,7 @@ private fun isPortableKey(key: String) =
 class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: TimeZone) {
     var contentLanguage by mutableStateOf(DEFAULT_CONTENT_LANGUAGE)
         private set
+    val preferredLanguages get() = listOf(contentLanguage, DEFAULT_CONTENT_LANGUAGE).distinct()
     var chosenTimeZone by mutableStateOf<TimeZone?>(null)
         private set
     val timeZone get() = chosenTimeZone ?: detectedTimeZone
@@ -70,8 +78,15 @@ class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: Ti
         private set
     var notifiesAboutChanges by mutableStateOf(false)
         private set
+    var startReminders by mutableStateOf(StartReminderSettings(emptySet(), null))
+        private set
+    var showsOngoingEvent by mutableStateOf(false)
+        private set
     var copiesEventsToPhoneCalendar by mutableStateOf(false)
         private set
+    val anyNotificationsOn
+        get() = notifiesAboutChanges || showsOngoingEvent ||
+            startReminders.leadsBeforeStart.isNotEmpty() || startReminders.timeOfDayForDayOnlyStarts != null
     var themeAccent by mutableStateOf(ThemeAccent.Purple)
         private set
     var myLocation by mutableStateOf<NamedPlace?>(null)
@@ -93,6 +108,11 @@ class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: Ti
         subscribedCalendars = storage.read(SUBSCRIBED_CALENDARS_KEY)?.let(::subscribedCalendarsOfJson).orEmpty()
         testEventsShown = storage.read(TEST_EVENTS_SHOWN_KEY) == "true"
         notifiesAboutChanges = storage.read(NOTIFIES_ABOUT_CHANGES_KEY) == "true"
+        startReminders = StartReminderSettings(
+            leadsBeforeStart = storage.read(START_REMINDER_LEADS_KEY)?.let(::leadsOfStored).orEmpty(),
+            timeOfDayForDayOnlyStarts = storage.read(DAY_ONLY_START_REMINDER_TIME_KEY)?.let(::localTimeOrNull),
+        )
+        showsOngoingEvent = storage.read(SHOWS_ONGOING_EVENT_KEY) == "true"
         copiesEventsToPhoneCalendar = storage.read(COPIES_EVENTS_TO_PHONE_CALENDAR_KEY) == "true"
         themeAccent = ThemeAccent.entries.find { it.storedName == storage.read(THEME_ACCENT_KEY) } ?: ThemeAccent.Purple
         myLocation = storage.read(MY_LOCATION_KEY)?.let(::namedPlaceOfJson)
@@ -168,6 +188,21 @@ class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: Ti
         storage.write(NOTIFIES_ABOUT_CHANGES_KEY, "true".takeIf { notifies })
     }
 
+    fun changeStartReminderLeads(leads: Set<Duration>) {
+        startReminders = startReminders.copy(leadsBeforeStart = leads)
+        storage.write(START_REMINDER_LEADS_KEY, leads.sorted().joinToString(",") { it.inWholeMinutes.toString() }.takeIf { leads.isNotEmpty() })
+    }
+
+    fun changeDayOnlyStartReminderTime(time: LocalTime?) {
+        startReminders = startReminders.copy(timeOfDayForDayOnlyStarts = time)
+        storage.write(DAY_ONLY_START_REMINDER_TIME_KEY, time?.toString())
+    }
+
+    fun changeShowsOngoingEvent(shows: Boolean) {
+        showsOngoingEvent = shows
+        storage.write(SHOWS_ONGOING_EVENT_KEY, "true".takeIf { shows })
+    }
+
     fun changeCopiesEventsToPhoneCalendar(copies: Boolean) {
         copiesEventsToPhoneCalendar = copies
         storage.write(COPIES_EVENTS_TO_PHONE_CALENDAR_KEY, "true".takeIf { copies })
@@ -177,6 +212,14 @@ class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: Ti
 private fun timeZoneOrNull(id: String) = try {
     TimeZone.of(id)
 } catch (_: IllegalTimeZoneException) {
+    null
+}
+
+private fun leadsOfStored(text: String) = text.split(",").mapNotNull { it.toLongOrNull()?.minutes }.toSet()
+
+private fun localTimeOrNull(text: String) = try {
+    LocalTime.parse(text)
+} catch (_: IllegalArgumentException) {
     null
 }
 
