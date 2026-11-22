@@ -1,19 +1,18 @@
 Added
-• Related events (Parent, Child, Main Version)
-• Full-screen place picker with search
-• Language bar above the keyboard
-• Tag filters: only or hide
-• Open a venue in any maps app
-• Show in List on markers
+• Sync through a smallsync server
+• Reminders before an event starts
+• Ongoing event notification
+• Event image gallery
+• Share a tag as a list
+• Import events from ticket pages
+• Offline Folio edits upload later
 
 Changed
-• Long-press an event for its menu
-• Past events sit above Today
-• Time zones show flag, city and offset
-• Map picks fill in only the address
+• Settings regrouped
+• Cards show the banner when there's no background
+• Vaguer dates (Jan 2027) sort after exact ones
+• Event details: venue card, relative day, share sheet
 
 Fixed
-• Today showing twice
-• My Events not opening at Today
-• A crash on Back in sheets
-• The keyboard reopening as a sheet closes
+• Day-only events no longer say All Day
+• Line breaks in descriptions

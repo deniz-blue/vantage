@@ -30,6 +30,15 @@ class CoverImageTest {
     }
 
     @Test
+    fun theGalleryHoldsEveryImageWithTheShownOneFirst() {
+        val plain = Media(listOf(Media.Source("https://a.example/plain.jpg")))
+        val background = Media(listOf(Media.Source("https://a.example/background.jpg")))
+        assertEquals(listOf(background, poster, plain), event(Component.SplashMedia(poster, listOf("poster")), link, Component.SplashMedia(background, listOf("background")), Component.SplashMedia(plain)).galleryMedia())
+        assertEquals(listOf(poster, plain), event(Component.SplashMedia(poster, listOf("poster")), Component.SplashMedia(plain, listOf("poster"))).galleryMedia())
+        assertEquals(emptyList(), event(link).galleryMedia())
+    }
+
+    @Test
     fun settingACoverAddsBackgroundSplashMedia() {
         assertEquals(event(link, Component.SplashMedia(banner, listOf("background"))), event(link).withBackgroundSplashMedia(banner))
     }

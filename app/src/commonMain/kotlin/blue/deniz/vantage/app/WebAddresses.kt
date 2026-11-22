@@ -34,6 +34,7 @@ val Route.webAddress: String?
         }
         is Route.EventOccurrence -> null
         is Route.EventFromLink -> withQuery("/event", "url" to intent.url, "at" to intent.at, "data" to intent.data)
+        is Route.SharedListPage -> withQuery("/list", "name" to list.name, *list.events.map { "e" to EventsLink.shareLinkTo(it) }.toTypedArray())
         is Route.CreateEvent -> withQuery("/new", "text" to sharedText, "day" to day?.toString())
         Route.Setup -> "/setup"
         Route.AppearanceSettings, Route.LanguageAndRegionSettings, Route.NotificationSettings, Route.BackupSettings, Route.SyncSettings,
@@ -53,6 +54,7 @@ fun routeAtWebAddress(url: Url): Route? {
     EventsLink.parseEditRequest(url)?.let { return Route.EditFromLink(it) }
     EventsLink.parseIntent(url)?.let { return Route.EventFromLink(it) }
     EventsLink.parseIndexLink(url)?.let { return Route.Feed(it) }
+    EventsLink.parseListLink(url)?.let { return Route.SharedListPage(it) }
     val segments = url.segments
     return when (segments.size) {
         0 -> Route.Home

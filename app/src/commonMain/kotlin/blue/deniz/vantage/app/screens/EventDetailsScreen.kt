@@ -93,6 +93,7 @@ import blue.deniz.vantage.ui.SectionTitle
 import blue.deniz.vantage.ui.Spacing
 import blue.deniz.vantage.app.ui.UNTITLED_EVENT
 import blue.deniz.vantage.ui.Text
+import blue.deniz.vantage.core.galleryMedia
 import blue.deniz.vantage.core.shownSplashMedia
 import blue.deniz.vantage.app.ui.label
 import blue.deniz.vantage.app.ui.translatedName
@@ -339,7 +340,8 @@ private fun EventDetailsLayout(
     val pull = rememberPullToRefreshState()
     val pullStretch = PULL_STRETCH_AT_THRESHOLD * pull.distanceFraction.coerceAtLeast(0f)
     val coverDimAlpha = BACKGROUND_DIM_ALPHA + (PULLED_COVER_DIM_ALPHA - BACKGROUND_DIM_ALPHA) * pull.distanceFraction.coerceIn(0f, 1f)
-    var viewingArt by remember { mutableStateOf(false) }
+    val gallery = remember(event?.data) { event?.data?.galleryMedia().orEmpty() }
+    var viewingImage by remember { mutableStateOf<Int?>(null) }
 
     SharedTransitionLayout {
         val art = rememberSharedContentState(EVENT_ART_KEY)
@@ -366,6 +368,8 @@ private fun EventDetailsLayout(
                         onRefresh,
                         refreshing,
                         onOpenLinkActions = state::openLinkActionsSheet,
+                        gallery = gallery,
+                        onOpenImage = { viewingImage = it },
                         wide = wide,
                         modifier = Modifier.widthIn(max = contentWidth).fillMaxWidth().align(Alignment.CenterHorizontally),
                     )
@@ -382,30 +386,26 @@ private fun EventDetailsLayout(
                 contentWidth = contentWidth,
                 onBack = { state.navigator.goBack() },
                 onTitleRowHeightChanged = { titleRowHeight = it },
-                onCoverClick = { viewingArt = true },
+                onCoverClick = { viewingImage = 0 },
                 background = {
                     if (cover != null) {
-                        AnimatedVisibility(!viewingArt, Modifier.matchParentSize(), enter = fadeIn(), exit = fadeOut()) {
+                        AnimatedVisibility(viewingImage == null, Modifier.matchParentSize(), enter = fadeIn(), exit = fadeOut()) {
                             EventBackground(cover, state.preferredLanguages, Modifier.sharedBounds(art, this).fillMaxSize(), dimAlpha = coverDimAlpha)
                         }
                     }
                 },
                 actions = actions,
             )
-            if (cover != null) {
-                AnimatedVisibility(viewingArt, enter = fadeIn(), exit = fadeOut()) {
-                    EventArtViewer(cover, state.preferredLanguages, Modifier.sharedBounds(art, this), onClose = { viewingArt = false })
-                }
+            AnimatedVisibility(viewingImage != null, enter = fadeIn(), exit = fadeOut()) {
+                EventGalleryViewer(
+                    gallery,
+                    viewingImage ?: 0,
+                    state.preferredLanguages,
+                    firstImageModifier = Modifier.sharedBounds(art, this),
+                    onClose = { viewingImage = null },
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun EventArtViewer(media: Media, preferredLanguages: List<String>, artModifier: Modifier, onClose: () -> Unit) {
-    SystemBackHandler(enabled = true, handlesEscape = true, onBack = onClose)
-    Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Close", onClick = onClose)) {
-        OpenEvntImage(media, preferredLanguages, artModifier.fillMaxSize().systemBarsPadding(), contentScale = ContentScale.Fit)
     }
 }
 
@@ -495,6 +495,8 @@ private fun EventPageBody(
     onRetry: (() -> Unit)?,
     retrying: Boolean,
     onOpenLinkActions: (url: String) -> Unit,
+    gallery: List<Media>,
+    onOpenImage: (index: Int) -> Unit,
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -511,6 +513,13 @@ private fun EventPageBody(
         }
         val links = data?.components.orEmpty().filterIsInstance<Component.Link>()
         val related = rememberRelatedEvents(state, event)
+        val thumbnails = if (data?.shownSplashMedia() != null) gallery.drop(1) else gallery
+        val galleryRow = @Composable {
+            if (thumbnails.isNotEmpty()) {
+                val skipped = gallery.size - thumbnails.size
+                EventGalleryRow(thumbnails, preferredLanguages, { onOpenImage(it + skipped) }, Modifier.padding(top = Spacing.md))
+            }
+        }
         val whenAndWhere = @Composable {
             if (occurrences.isNotEmpty()) ListSection(Modifier.padding(top = Spacing.sm)) {
                 OccurrenceRows(state, data?.translatedName(preferredLanguages) ?: UNTITLED_EVENT, data, occurrences, marks)
@@ -522,6 +531,7 @@ private fun EventPageBody(
                 Column(Modifier.weight(2f)) {
                     whenAndWhere()
                     data?.let { Description(it, preferredLanguages, onOpenLinkActions) }
+                    galleryRow()
                 }
                 Column(Modifier.weight(1f)) {
                     RelatedSection(state, related, atColumnTop = true)
@@ -532,6 +542,7 @@ private fun EventPageBody(
         } else {
             whenAndWhere()
             data?.let { Description(it, preferredLanguages, onOpenLinkActions) }
+            galleryRow()
             RelatedSection(state, related)
             LinkSection(links, preferredLanguages, onOpenLinkActions)
             DataSection(event, formatting, onOpenLinkActions)

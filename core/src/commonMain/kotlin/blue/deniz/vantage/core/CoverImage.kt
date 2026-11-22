@@ -20,6 +20,13 @@ fun OpenEvnt.shownSplashMedia(): Media? {
     return shown?.media
 }
 
+fun OpenEvnt.galleryMedia(): List<Media> {
+    val all = components.orEmpty().filterIsInstance<Component.SplashMedia>().map { it.media }.filter { it.sources.isNotEmpty() }
+    val cover = shownSplashMedia() ?: return all
+    val coverIndex = all.indexOf(cover)
+    return if (coverIndex < 0) all else listOf(cover) + all.filterIndexed { index, _ -> index != coverIndex }
+}
+
 fun OpenEvnt.withBackgroundSplashMedia(media: Media?): OpenEvnt {
     val current = components.orEmpty()
     val index = current.indexOfFirst { it.isBackgroundSplash() }

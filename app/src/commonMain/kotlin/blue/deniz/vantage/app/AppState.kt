@@ -50,7 +50,12 @@ import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.PlaceSearch
 import blue.deniz.vantage.core.WeatherForecasts
 import blue.deniz.vantage.storage.Backup
+import blue.deniz.vantage.storage.EventListQuery
 import blue.deniz.vantage.storage.EventStore
+import blue.deniz.vantage.storage.TagEntity
+import blue.deniz.vantage.core.EventsLink
+import blue.deniz.vantage.core.SharedList
+import kotlinx.coroutines.flow.first
 import blue.deniz.vantage.storage.StoreSync
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.conflate
@@ -343,6 +348,11 @@ class AppState(
             val removed = store.deleteTag(id) ?: return@launch
             offerUndo("Tag Deleted: ${removed.tag.name}") { store.restoreTag(removed) }
         }
+    }
+
+    suspend fun sharedListOf(tag: TagEntity): SharedList {
+        val tagged = store.observeList(EventListQuery(allTagIds = setOf(tag.id), order = EventListQuery.Order.Start)).first()
+        return SharedList(tag.name, tagged.mapNotNull { EventsLink.intentFor(it) })
     }
 
     fun showEventsTagged(tagId: String) {

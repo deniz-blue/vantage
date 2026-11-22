@@ -97,6 +97,7 @@ import blue.deniz.vantage.app.screens.FeedScreen
 import blue.deniz.vantage.app.screens.HomeScreen
 import blue.deniz.vantage.app.screens.AboutScreen
 import blue.deniz.vantage.app.screens.FollowingSettingsScreen
+import blue.deniz.vantage.app.screens.SharedListScreen
 import blue.deniz.vantage.app.screens.PhoneCalendarSettingsScreen
 import blue.deniz.vantage.app.screens.HomeSettingsScreen
 import blue.deniz.vantage.app.screens.AppearanceSettingsScreen
@@ -229,6 +230,7 @@ fun VantageApp(state: AppState) {
                                                     is Route.EventOccurrence -> EventOccurrenceScreen(state, route.event, route.occurrence)
                                                     is Route.EventFromLink -> EventFromLinkScreen(state, route.intent)
                                                     is Route.Feed -> FeedScreen(state, route.feed)
+                                                    is Route.SharedListPage -> SharedListScreen(state, route.list)
                                                     is Route.CreateEvent -> CreateEventScreen(state, route.sharedText, route.day, route.draft)
                                                     is Route.EditEvent -> EditEventScreen(state, route.id, route.draft)
                                                     is Route.EditFromLink -> EditFromLinkScreen(state, route.request)

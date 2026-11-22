@@ -3,6 +3,7 @@ package blue.deniz.vantage.core
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.formUrlEncode
+import io.ktor.http.parseUrl
 import io.ktor.http.path
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.put
 
 object EventsLink {
     const val BASE_URL = "https://eventsl.ink/"
+    private const val UNNAMED_LIST = "List"
 
     data class Intent(val at: String? = null, val url: String? = null, val data: String? = null)
 
@@ -67,16 +69,33 @@ object EventsLink {
         return url.parameters["url"]?.takeIf(::isHttpUrl)?.let(EventFeed::OpenEvntIndex)
     }
 
+    fun parseListLink(url: Url): SharedList? {
+        val isList = url.encodedPath == "/list" || url.parameters["type"] == "list"
+        if (!isList) return null
+        val events = url.parameters.getAll("e").orEmpty().mapNotNull { link -> parseUrl(link)?.let(::parseIntent) }
+        if (events.isEmpty()) return null
+        return SharedList(url.parameters["name"].orEmpty().ifBlank { UNNAMED_LIST }, events)
+    }
+
+    fun shareLinkTo(list: SharedList): String = URLBuilder(BASE_URL).apply {
+        path("list")
+        parameters.append("name", list.name)
+        list.events.forEach { parameters.append("e", shareLinkTo(it)) }
+    }.buildString()
+
+    fun intentFor(event: ResolvedEvent): Intent? =
+        intentFor(event.source) ?: event.data?.let { Intent(data = it.toJson().toString()) }
+
     fun intentFor(source: EventSource): Intent? = when (source) {
         is EventSource.At -> Intent(at = source.location)
         is EventSource.Http, is EventSource.Folio, is EventSource.MediaWiki -> Intent(url = source.location)
         is EventSource.WebDav, is EventSource.Calendar, is EventSource.Local, EventSource.Unknown -> null
     }
 
-    fun shareLinkTo(source: EventSource): String? {
-        val intent = intentFor(source) ?: return null
-        return intent.at?.let { linkWith("at", it) } ?: intent.url?.let { linkWith("url", it) }
-    }
+    fun shareLinkTo(source: EventSource): String? = intentFor(source)?.let { shareLinkTo(it) }
+
+    fun shareLinkTo(intent: Intent): String =
+        intent.at?.let { linkWith("at", it) } ?: intent.url?.let { linkWith("url", it) } ?: linkWith("data", intent.data.orEmpty())
 
     fun shareLinkTo(feed: EventFeed): String? = when (feed) {
         is EventFeed.OpenEvntIndex -> URLBuilder(BASE_URL).apply {

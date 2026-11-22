@@ -58,6 +58,8 @@ import blue.deniz.vantage.app.ui.leastUsedTagColor
 import blue.deniz.vantage.app.ui.tagColor
 import blue.deniz.vantage.app.ui.tagColorOrNull
 import blue.deniz.vantage.storage.TagEntity
+import blue.deniz.vantage.app.rememberShareText
+import blue.deniz.vantage.core.EventsLink
 import kotlinx.coroutines.launch
 import blue.deniz.vantage.ui.ContentMaxWidth
 
@@ -186,13 +188,14 @@ fun TagSettingsScreen(state: AppState) {
         }
     }
     BottomSheet(item = tags.find { it.id == editedId }, onDismiss = { editedId = null }) { tag ->
-        key(tag.id) { TagEditor(state, tag, tags, onClose = { editedId = null }) }
+        key(tag.id) { TagEditor(state, tag, tags, hasEvents = (countedById[tag.id]?.eventCount ?: 0) > 0, onClose = { editedId = null }) }
     }
 }
 
 @Composable
-private fun TagEditor(state: AppState, tag: TagEntity, tags: List<TagEntity>, onClose: () -> Unit) {
+private fun TagEditor(state: AppState, tag: TagEntity, tags: List<TagEntity>, hasEvents: Boolean, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val share = rememberShareText()
     var name by rememberSaveable { mutableStateOf(tag.name) }
     val otherTagWithName = tags.named(name.trim())?.takeIf { it.id != tag.id }
     LaunchedEffect(name) { if (name.isNotBlank() && otherTagWithName == null && name.trim() != tag.name) state.store.renameTag(tag.id, name) }
@@ -210,6 +213,10 @@ private fun TagEditor(state: AppState, tag: TagEntity, tags: List<TagEntity>, on
     }
     Column {
         MenuItem("Show Events", onClick = { onClose(); state.showEventsTagged(tag.id) }, leadingIcon = AppIcons.List)
+        if (hasEvents) MenuItem("Share", leadingIcon = AppIcons.Share, onClick = {
+            scope.launch { share(EventsLink.shareLinkTo(state.sharedListOf(tag))) }
+            onClose()
+        })
         MenuItem("Delete", onClick = { onClose(); state.deleteTag(tag.id) }, leadingIcon = AppIcons.Trash, danger = true)
     }
 }
