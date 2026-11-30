@@ -25,7 +25,7 @@ kotlin {
         outputModuleName = "vantage"
         compilerOptions { optIn.add("kotlin.js.ExperimentalWasmJsInterop") }
         browser {
-            commonWebpackConfig { outputFileName = "vantage.js" }
+            commonWebpackConfig { outputFileName = "vantage.[contenthash].js" }
         }
         binaries.executable()
     }
@@ -46,6 +46,7 @@ kotlin {
             implementation(libs.coil.network.ktor3)
             implementation(libs.reorderable)
             implementation(libs.compose.unstyled.drawer)
+            implementation(libs.qrose)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)

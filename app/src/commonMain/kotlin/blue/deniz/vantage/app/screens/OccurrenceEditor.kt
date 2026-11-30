@@ -49,6 +49,7 @@ import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import blue.deniz.vantage.ui.AppIcons
+import blue.deniz.vantage.ui.BottomSheet
 import blue.deniz.vantage.ui.BottomSheetScope
 import blue.deniz.vantage.ui.Button
 import blue.deniz.vantage.app.ui.EventFormatting
@@ -120,6 +121,8 @@ fun BottomSheetScope.OccurrenceEditor(
     val timeZoneId = occurrence.start?.timeZoneId ?: defaultTimeZoneId
     val start = occurrence.start ?: PartialDate.Day(now.toLocalDateTime(TimeZone.of(timeZoneId)).date, timeZoneId)
     var pickingTimeZone by rememberSaveable { mutableStateOf(false) }
+    var pickingDate by rememberSaveable { mutableStateOf<DateEnd?>(null) }
+    var pickingTime by rememberSaveable { mutableStateOf<DateEnd?>(null) }
     if (pickingTimeZone) {
         TimeZonePickerBody("Time Zone", timeZoneId, now, displayLanguage, timeZoneSuggestions, onBack = { pickingTimeZone = false }) { picked ->
             pickingTimeZone = false
@@ -129,7 +132,56 @@ fun BottomSheetScope.OccurrenceEditor(
     }
     ScrollingBody {
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            OccurrenceForm(occurrence, start, timeZoneId, now, formatting, onChange, onDelete, onDone, doneLabel, onPickTimeZone = { pickingTimeZone = true })
+            OccurrenceForm(
+                occurrence, start, timeZoneId, now, formatting, onChange, onDelete, onDone, doneLabel,
+                onPickDate = { pickingDate = it },
+                onPickTime = { pickingTime = it },
+                onPickTimeZone = { pickingTimeZone = true },
+            )
+        }
+    }
+    OccurrenceDatePickerSheet(occurrence, start, pickingDate, onClose = { pickingDate = null }, onChange)
+    OccurrenceTimePickerSheet(occurrence, start, pickingTime, onClose = { pickingTime = null }, onChange)
+}
+
+private fun Occurrence.dateAt(which: DateEnd, shownStart: PartialDate) = if (which == DateEnd.Start) shownStart else end
+
+private fun Occurrence.withDateAt(which: DateEnd, shownStart: PartialDate, date: PartialDate) =
+    if (which == DateEnd.Start) withStart(date) else copy(start = shownStart, end = date)
+
+@Composable
+private fun OccurrenceDatePickerSheet(occurrence: Occurrence, start: PartialDate, picking: DateEnd?, onClose: () -> Unit, onChange: (Occurrence) -> Unit) {
+    BottomSheet(item = picking, onDismiss = onClose) { which ->
+        val date = occurrence.dateAt(which, start) ?: return@BottomSheet
+        fun pick(picked: PartialDate) {
+            onClose()
+            onChange(occurrence.withDateAt(which, start, picked))
+        }
+        val title = if (which == DateEnd.Start) "Start Date" else "End Date"
+        when (date.shownPrecision()) {
+            PartialDate.Precision.Day -> DayPicker(title, date.localDateOrNull()!!) { pick(date.withLocalDate(it)) }
+            PartialDate.Precision.Month -> MonthPicker(title, date.year, (date as PartialDate.Month).month) { year, month ->
+                pick(PartialDate.Month(year, month ?: 1, date.timeZoneId))
+            }
+            else -> MonthPicker(title, date.year, null) { year, _ -> pick(PartialDate.Year(year, date.timeZoneId)) }
+        }
+    }
+}
+
+@Composable
+private fun OccurrenceTimePickerSheet(occurrence: Occurrence, start: PartialDate, picking: DateEnd?, onClose: () -> Unit, onChange: (Occurrence) -> Unit) {
+    BottomSheet(item = picking, onDismiss = onClose) { which ->
+        val date = occurrence.dateAt(which, start) ?: return@BottomSheet
+        val current = date as? PartialDate.Time
+        val startTime = start as? PartialDate.Time
+        TimePickerBody(
+            title = if (which == DateEnd.Start) "Start Time" else "End Time",
+            hour = current?.hour ?: startTime?.hour?.plus(1)?.coerceAtMost(23) ?: DEFAULT_START_HOUR,
+            minute = current?.minute ?: startTime?.minute ?: 0,
+        ) { hour, minute ->
+            onClose()
+            if (which == DateEnd.End) onChange(occurrence.copy(start = start).withEndTimeOfDay(hour, minute))
+            else onChange(occurrence.withDateAt(which, start, date.withTimeOfDay(hour, minute)))
         }
     }
 }
@@ -145,58 +197,11 @@ private fun ColumnScope.OccurrenceForm(
     onDelete: (() -> Unit)?,
     onDone: () -> Unit,
     doneLabel: String,
+    onPickDate: (DateEnd) -> Unit,
+    onPickTime: (DateEnd) -> Unit,
     onPickTimeZone: () -> Unit,
 ) {
     val end = occurrence.end
-    var pickingDate by rememberSaveable { mutableStateOf<DateEnd?>(null) }
-    var pickingTime by rememberSaveable { mutableStateOf<DateEnd?>(null) }
-
-    fun changed(which: DateEnd, date: PartialDate) {
-        onChange(if (which == DateEnd.Start) occurrence.withStart(date) else occurrence.copy(start = start, end = date))
-    }
-
-    fun valueOf(which: DateEnd) = if (which == DateEnd.Start) start else end
-
-    val dateTarget = pickingDate
-    val dateValue = dateTarget?.let(::valueOf)
-    if (dateTarget != null && dateValue != null) {
-        val close = { pickingDate = null }
-        val title = if (dateTarget == DateEnd.Start) "Start Date" else "End Date"
-        when (dateValue.shownPrecision()) {
-            PartialDate.Precision.Day -> DayPicker(title, dateValue.localDateOrNull()!!, onBack = close) {
-                close()
-                changed(dateTarget, dateValue.withLocalDate(it))
-            }
-            PartialDate.Precision.Month -> MonthPicker(title, dateValue.year, (dateValue as PartialDate.Month).month, onBack = close) { year, month ->
-                close()
-                changed(dateTarget, PartialDate.Month(year, month ?: 1, dateValue.timeZoneId))
-            }
-            else -> MonthPicker(title, dateValue.year, null, onBack = close) { year, _ ->
-                close()
-                changed(dateTarget, PartialDate.Year(year, dateValue.timeZoneId))
-            }
-        }
-        return
-    }
-
-    val timeTarget = pickingTime
-    val timeValue = timeTarget?.let(::valueOf)
-    if (timeTarget != null && timeValue != null) {
-        val current = timeValue as? PartialDate.Time
-        val startTime = start as? PartialDate.Time
-        TimePickerPage(
-            title = if (timeTarget == DateEnd.Start) "Start Time" else "End Time",
-            hour = current?.hour ?: startTime?.hour?.plus(1)?.coerceAtMost(23) ?: DEFAULT_START_HOUR,
-            minute = current?.minute ?: startTime?.minute ?: 0,
-            onBack = { pickingTime = null },
-        ) { hour, minute ->
-            pickingTime = null
-            if (timeTarget == DateEnd.End) onChange(occurrence.copy(start = start).withEndTimeOfDay(hour, minute))
-            else changed(timeTarget, timeValue.withTimeOfDay(hour, minute))
-        }
-        return
-    }
-
     SheetTitle(formatting.occurrenceText(occurrence.copy(start = start)).headline)
     SegmentedControl(
         PRECISION_OPTIONS,
@@ -207,8 +212,8 @@ private fun ColumnScope.OccurrenceForm(
         "Starts",
         start,
         formatting,
-        onPickDate = { pickingDate = DateEnd.Start },
-        onPickTime = { pickingTime = DateEnd.Start },
+        onPickDate = { onPickDate(DateEnd.Start) },
+        onPickTime = { onPickTime(DateEnd.Start) },
         onClearTime = { onChange(occurrence.copy(start = start.withoutTimeOfDay(), end = end?.withoutTimeOfDay())) },
     )
     if (end == null) {
@@ -218,8 +223,8 @@ private fun ColumnScope.OccurrenceForm(
             "Ends",
             end,
             formatting,
-            onPickDate = { pickingDate = DateEnd.End },
-            onPickTime = { pickingTime = DateEnd.End },
+            onPickDate = { onPickDate(DateEnd.End) },
+            onPickTime = { onPickTime(DateEnd.End) },
             onClearTime = { onChange(occurrence.copy(end = end.withoutTimeOfDay())) },
             onRemove = { onChange(occurrence.copy(end = null)) },
         )
@@ -297,7 +302,7 @@ internal fun PickerBox(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DayPicker(title: String, initial: LocalDate, onBack: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun DayPicker(title: String, initial: LocalDate, onPick: (LocalDate) -> Unit) {
     val initialMillis = initial.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
     val pickerState = remember { DatePickerState(locale = mondayFirstCalendarLocale, initialSelectedDateMillis = initialMillis) }
     val currentOnPick by rememberUpdatedState(onPick)
@@ -307,13 +312,15 @@ internal fun DayPicker(title: String, initial: LocalDate, onBack: () -> Unit, on
             .filter { it != initialMillis }
             .collect { currentOnPick(Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date) }
     }
-    PickerHeader(title, onBack)
-    DatePicker(pickerState, title = null, headline = null, showModeToggle = false, colors = DatePickerDefaults.colors(containerColor = BottomSheetDefaults.ContainerColor))
+    PickerSheetColumn {
+        PickerHeader(title, onBack = null)
+        DatePicker(pickerState, title = null, headline = null, showModeToggle = false, colors = DatePickerDefaults.colors(containerColor = BottomSheetDefaults.ContainerColor))
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ColumnScope.TimePickerPage(title: String, hour: Int, minute: Int, onBack: () -> Unit, onPick: (hour: Int, minute: Int) -> Unit) {
+internal fun TimePickerBody(title: String, hour: Int, minute: Int, onPick: (hour: Int, minute: Int) -> Unit) {
     var pickerState by remember { mutableStateOf(TimePickerState(hour, minute, is24Hour = true)) }
     val focus = remember { FocusRequester() }
     var typed by remember { mutableStateOf<TypedTimeOfDay?>(null) }
@@ -345,16 +352,18 @@ internal fun ColumnScope.TimePickerPage(title: String, hour: Int, minute: Int, o
         return true
     }
 
-    PickerHeader(title, onBack) {
-        Button("Set", onClick = { onPick(pickerState.hour, pickerState.minute) }, primary = true)
+    PickerSheetColumn {
+        PickerHeader(title, onBack = null) {
+            Button("Set", onClick = { onPick(pickerState.hour, pickerState.minute) }, primary = true)
+        }
+        TimePicker(pickerState, Modifier.align(Alignment.CenterHorizontally).onKeyEvent(::onKey).focusRequester(focus).focusTarget())
     }
-    TimePicker(pickerState, Modifier.align(Alignment.CenterHorizontally).onKeyEvent(::onKey).focusRequester(focus).focusTarget())
 }
 
 @Composable
-private fun ColumnScope.MonthPicker(title: String, initialYear: Int, initialMonth: Int?, onBack: () -> Unit, onPick: (year: Int, month: Int?) -> Unit) {
+private fun MonthPicker(title: String, initialYear: Int, initialMonth: Int?, onPick: (year: Int, month: Int?) -> Unit) = PickerSheetColumn {
     var year by remember { mutableIntStateOf(initialYear) }
-    PickerHeader(title, onBack) {
+    PickerHeader(title, onBack = null) {
         if (initialMonth == null) Button("Set", onClick = { onPick(year, null) }, primary = true)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -362,7 +371,7 @@ private fun ColumnScope.MonthPicker(title: String, initialYear: Int, initialMont
         Text(year.toString(), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
         IconButton(AppIcons.ChevronRight, "Next Year", onClick = { year++ })
     }
-    if (initialMonth == null) return
+    if (initialMonth == null) return@PickerSheetColumn
     for (row in MonthNames.ENGLISH_ABBREVIATED.names.withIndex().chunked(MONTHS_PER_ROW)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for ((index, name) in row) {
@@ -383,4 +392,9 @@ private fun ColumnScope.MonthPicker(title: String, initialYear: Int, initialMont
             }
         }
     }
+}
+
+@Composable
+private fun PickerSheetColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md), content = content)
 }

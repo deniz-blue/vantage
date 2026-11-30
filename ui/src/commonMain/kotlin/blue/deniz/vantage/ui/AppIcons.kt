@@ -64,6 +64,7 @@ import androidx.compose.material.icons.outlined.NightsStay
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RssFeed
 import androidx.compose.material.icons.outlined.Schedule
@@ -119,6 +120,7 @@ object AppIcons {
     val ExternalLink = Icons.AutoMirrored.Outlined.OpenInNew
     val Trash = Icons.Outlined.Delete
     val Share = Icons.Outlined.Share
+    val QrCode = Icons.Outlined.QrCode2
     val DotsVertical = Icons.Outlined.MoreVert
     val Database = Icons.Outlined.Storage
     val Broadcast = Icons.Outlined.Sensors

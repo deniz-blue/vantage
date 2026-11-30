@@ -19,6 +19,7 @@ compose-unstyled = "2.10.1"
 maplibre-compose = "0.20.0"
 maplibre-gl = "6.15.0"
 markdown = "0.7.18"
+qrose = "1.3.1"
 play-publisher = "4.1.1"
 
 [libraries]
@@ -46,6 +47,7 @@ compose-components-resources = { module = "org.jetbrains.compose.components:comp
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
 androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "androidx-work" }
 markdown = { module = "org.jetbrains:markdown", version.ref = "markdown" }
+qrose = { module = "io.github.alexzhirkevich:qrose", version.ref = "qrose" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 compose-unstyled-drawer = { module = "com.composables:composeunstyled-drawer", version.ref = "compose-unstyled" }
 maplibre-compose = { module = "org.maplibre.compose:maplibre-compose", version.ref = "maplibre-compose" }

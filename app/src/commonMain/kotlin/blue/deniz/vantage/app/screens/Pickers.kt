@@ -79,7 +79,10 @@ internal fun PickerRow(
 @Composable
 internal fun PickerHeader(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
     if (onBack == null) {
-        SheetTitle(title, modifier)
+        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SheetTitle(title, Modifier.weight(1f))
+            actions()
+        }
         return
     }
     SystemBackHandler(enabled = true, handlesEscape = true, onBack = onBack)

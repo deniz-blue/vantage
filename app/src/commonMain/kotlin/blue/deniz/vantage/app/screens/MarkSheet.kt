@@ -29,6 +29,7 @@ import blue.deniz.vantage.app.AppState
 import blue.deniz.vantage.app.Route
 import blue.deniz.vantage.ui.SystemBackHandler
 import blue.deniz.vantage.ui.AppIcons
+import blue.deniz.vantage.ui.BottomSheet
 import blue.deniz.vantage.ui.BottomSheetFrame
 import blue.deniz.vantage.ui.Button
 import blue.deniz.vantage.app.ui.EventFormatting
@@ -127,7 +128,10 @@ fun MarkSheet(state: AppState) {
             }
         },
     ) {
-        if (target != null && editor != null) key(target) { ScrollingBody { MarkSheetBody(state, target, editor) } }
+        if (target != null && editor != null) key(target) {
+            ScrollingBody { MarkSheetBody(state, target, editor) }
+            MarkDatePickerSheet(editor)
+        }
     }
 }
 
@@ -211,16 +215,6 @@ private fun ColumnScope.MarkForm(state: AppState, target: MarkSheetTarget, edito
     val scope = rememberCoroutineScope()
     val nameFocus = remember { FocusRequester() }
 
-    fun valueOf(field: MarkDateField) = if (field == MarkDateField.StartDate || field == MarkDateField.StartTime) draft.start else checkNotNull(draft.end)
-
-    fun changed(field: MarkDateField, date: PartialDate) {
-        editor.draft = if (field == MarkDateField.StartDate || field == MarkDateField.StartTime) {
-            draft.copy(start = date, end = draft.end?.movedWithStart(draft.start, date))
-        } else {
-            draft.copy(end = date)
-        }
-    }
-
     fun submit() {
         if (editor.saving) return
         val submitted = editor.draft ?: return
@@ -250,7 +244,6 @@ private fun ColumnScope.MarkForm(state: AppState, target: MarkSheetTarget, edito
     }
 
     SystemBackHandler(enabled = !isNew, handlesEscape = true) { editor.stopEditing() }
-    SystemBackHandler(enabled = editor.picking != null, handlesEscape = true) { editor.picking = null }
     LaunchedEffect(Unit) { if (isNew && draft.label.isEmpty()) nameFocus.requestFocus() }
 
     Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
@@ -260,24 +253,6 @@ private fun ColumnScope.MarkForm(state: AppState, target: MarkSheetTarget, edito
     }
     editor.problem?.let { FailureRow(it, onRetry = null, Modifier.padding(horizontal = Spacing.md)) }
     Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        val field = editor.picking
-        if (field != null) {
-            val value = valueOf(field)
-            val close = { editor.picking = null }
-            if (field == MarkDateField.StartDate || field == MarkDateField.EndDate) {
-                DayPicker(field.title, value.localDateOrNull()!!, onBack = close) {
-                    close()
-                    changed(field, value.withLocalDate(it))
-                }
-            } else {
-                val time = value as? PartialDate.Time
-                TimePickerPage(field.title, time?.hour ?: DEFAULT_MARK_HOUR, time?.minute ?: DEFAULT_MARK_MINUTE, onBack = close) { hour, minute ->
-                    close()
-                    changed(field, value.withTimeOfDay(hour, minute))
-                }
-            }
-            return@Column
-        }
         val nameMissing = editor.showProblems && draft.label.isBlank()
         TextInput(
             draft.label,
@@ -309,6 +284,38 @@ private fun ColumnScope.MarkForm(state: AppState, target: MarkSheetTarget, edito
                 onClearTime = { editor.draft = draft.copy(end = end.withoutTimeOfDay()) },
                 isError = endMisplaced,
             )
+        }
+    }
+}
+
+@Composable
+private fun MarkDatePickerSheet(editor: MarkEditor) {
+    val draft = editor.draft ?: return
+
+    fun valueOf(field: MarkDateField) = if (field == MarkDateField.StartDate || field == MarkDateField.StartTime) draft.start else checkNotNull(draft.end)
+
+    fun changed(field: MarkDateField, date: PartialDate) {
+        editor.draft = if (field == MarkDateField.StartDate || field == MarkDateField.StartTime) {
+            draft.copy(start = date, end = draft.end?.movedWithStart(draft.start, date))
+        } else {
+            draft.copy(end = date)
+        }
+    }
+
+    BottomSheet(item = editor.picking, onDismiss = { editor.picking = null }) { field ->
+        val value = valueOf(field)
+        val close = { editor.picking = null }
+        if (field == MarkDateField.StartDate || field == MarkDateField.EndDate) {
+            DayPicker(field.title, value.localDateOrNull()!!) {
+                close()
+                changed(field, value.withLocalDate(it))
+            }
+        } else {
+            val time = value as? PartialDate.Time
+            TimePickerBody(field.title, time?.hour ?: DEFAULT_MARK_HOUR, time?.minute ?: DEFAULT_MARK_MINUTE) { hour, minute ->
+                close()
+                changed(field, value.withTimeOfDay(hour, minute))
+            }
         }
     }
 }

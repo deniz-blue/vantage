@@ -25,10 +25,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import blue.deniz.vantage.app.screens.EventTagPickerBody
+import blue.deniz.vantage.app.screens.PickerHeader
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.ui.BottomSheet
 import blue.deniz.vantage.ui.BottomSheetFrame
 import blue.deniz.vantage.ui.Button
+import blue.deniz.vantage.app.ui.EventQrCode
 import blue.deniz.vantage.app.ui.EventTitle
 import blue.deniz.vantage.ui.MenuItem
 import blue.deniz.vantage.ui.Spacing
@@ -259,11 +261,18 @@ fun LinkActionsSheet(state: AppState) {
 @Composable
 fun ShareChoices(state: AppState, event: ResolvedEvent, link: String, onShare: () -> Unit) {
     val share = rememberShareText()
+    var showingQrCode by remember { mutableStateOf(false) }
+    if (showingQrCode) {
+        PickerHeader("QR Code", onBack = { showingQrCode = false }, Modifier.padding(horizontal = Spacing.md))
+        EventQrCode(event, link, state.preferredLanguages)
+        return
+    }
     Column {
         ActionButton("Share", AppIcons.Share) {
             onShare()
             share(link)
         }
+        ActionButton("QR Code", AppIcons.QrCode) { showingQrCode = true }
         CopyMenuItem("Copy Link") { link }
         event.data?.let { data -> CopyMenuItem("Copy for Discord") { data.discordSummary(state.formatting, state.preferredLanguages, link) } }
     }

@@ -1,5 +1,6 @@
 package blue.deniz.vantage.app.screens
 
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -132,7 +133,7 @@ internal fun ActivityRows(activities: List<Activity>, preferredLanguages: List<S
             val cancelled = activity.status == Activity.Status.Cancelled
             ListRow(
                 activity.name.translate(preferredLanguages),
-                supporting = "Cancelled".takeIf { cancelled },
+                headlineDecoration = TextDecoration.LineThrough.takeIf { cancelled },
                 color = if (cancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
         }

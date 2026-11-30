@@ -32,6 +32,7 @@ import blue.deniz.vantage.ui.Card
 import blue.deniz.vantage.ui.Spacing
 import blue.deniz.vantage.ui.Text
 import directory.evnt.Occurrence
+import directory.evnt.PartialDate
 import kotlin.time.Instant
 
 private val POSTER_WIDTH = 176.dp
@@ -60,11 +61,12 @@ private fun CompactEventLines(
     titleMaxLines: Int,
     titleMinLines: Int = 1,
     status: OpenEvnt.Status? = null,
+    unknownTimeShown: Boolean = true,
 ) {
     EventTitleRow(event, preferredLanguages, maxLines = titleMaxLines, minLines = titleMinLines, changeLabel = changeLabel, fallbackTitle = fallbackTitle)
     if (dayLine != null) IconLine(AppIcons.Calendar, dayLine)
     if (whenLine != null || status != null) IconLine(AppIcons.Clock, whenLine.orEmpty(), status = status)
-    else IconLine(AppIcons.Clock, UNKNOWN_TIME, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
+    else if (unknownTimeShown) IconLine(AppIcons.Clock, UNKNOWN_TIME, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
     if (venue != null) IconLine(AppIcons.MapPin, venue)
     else IconLine(AppIcons.MapPin, UNKNOWN_PLACE, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
 }
@@ -109,8 +111,8 @@ fun EventPosterCard(
             val status = event.data?.statusOn(occurrence)
             val whenLine = formatting.whenLine(occurrence, now, status)
             Box(Modifier.padding(Spacing.sm)) {
-                AtLeastAsTallAs(reference = { Column { CompactEventLines(event, preferredLanguages, dayLine, whenLine, venue, changeLabel, fallbackTitle, titleMaxLines = 2, titleMinLines = 2, status = status) } }) {
-                    Column { CompactEventLines(event, preferredLanguages, dayLine, whenLine, venue, changeLabel, fallbackTitle, titleMaxLines = 2, status = status) }
+                AtLeastAsTallAs(reference = { Column { CompactEventLines(event, preferredLanguages, dayLine, whenLine, venue, changeLabel, fallbackTitle, titleMaxLines = 2, titleMinLines = 2, status = status, unknownTimeShown = occurrence?.start !is PartialDate.Day) } }) {
+                    Column { CompactEventLines(event, preferredLanguages, dayLine, whenLine, venue, changeLabel, fallbackTitle, titleMaxLines = 2, status = status, unknownTimeShown = occurrence?.start !is PartialDate.Day) }
                 }
             }
         }
@@ -143,7 +145,7 @@ fun EventTicketCard(
                     .padding(vertical = Spacing.sm),
             )
             Column(Modifier.weight(1f).padding(Spacing.sm)) {
-                CompactEventLines(event, preferredLanguages, dayLine = null, formatting.whenLine(occurrence, now, event.data?.statusOn(occurrence)), venue, changeLabel, fallbackTitle, titleMaxLines = 1, status = event.data?.statusOn(occurrence))
+                CompactEventLines(event, preferredLanguages, dayLine = null, formatting.whenLine(occurrence, now, event.data?.statusOn(occurrence)), venue, changeLabel, fallbackTitle, titleMaxLines = 1, status = event.data?.statusOn(occurrence), unknownTimeShown = occurrence?.start !is PartialDate.Day)
             }
             if (selection != EventCardSelection.NotSelecting) SelectionMark(selection == EventCardSelection.Selected, Modifier.align(Alignment.CenterVertically))
         }

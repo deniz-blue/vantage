@@ -345,7 +345,7 @@ fun NotificationSettingsScreen(state: AppState) {
 
     BottomSheet(visible = openSheet == NotificationSheet.DayOnlyStartReminderTime, onDismiss = { openSheet = null }) {
         val time = reminders.timeOfDayForDayOnlyStarts ?: DEFAULT_DAY_ONLY_START_REMINDER_TIME
-        TimePickerPage("Events Without a Time", time.hour, time.minute, onBack = { openSheet = null }) { hour, minute ->
+        TimePickerBody("Events Without a Time", time.hour, time.minute) { hour, minute ->
             openSheet = null
             turnOn { settings.changeDayOnlyStartReminderTime(LocalTime(hour, minute)) }
         }

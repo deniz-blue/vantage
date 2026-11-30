@@ -1,5 +1,6 @@
 package blue.deniz.vantage.app.screens
 
+import androidx.compose.ui.text.style.TextDecoration
 import directory.evnt.textIn
 import directory.evnt.withTextIn
 import androidx.compose.animation.AnimatedContent
@@ -196,8 +197,8 @@ internal fun DateRows(
             supporting = listOfNotNull(
                 text.supporting,
                 timeZoneId,
-                "Cancelled".takeIf { occurrence.isCancelled },
             ).joinToString(" · ").ifEmpty { null },
+            headlineDecoration = TextDecoration.LineThrough.takeIf { occurrence.isCancelled },
             onClick = { onEdit(index) },
             trailing = { RemoveButton("Remove Date") { onRemove(index) } },
         )
