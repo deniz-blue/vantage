@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import blue.deniz.vantage.app.collectAcrossSession
 import blue.deniz.vantage.core.statusOn
@@ -122,6 +123,8 @@ private val COVER_HEIGHT = 80.dp
 private val PULL_STRETCH_AT_THRESHOLD = 160.dp
 private const val PULLED_COVER_DIM_ALPHA = 0.25f
 private const val EVENT_ART_KEY = "event art"
+
+private data class GalleryImageKey(val index: Int)
 private const val REFRESH_PILL_ALPHA = 0.7f
 private val REFRESH_PILL_BORDER_WIDTH = 1.dp
 private const val COVER_ANIMATION_MILLIS = 300
@@ -345,6 +348,9 @@ private fun EventDetailsLayout(
 
     SharedTransitionLayout {
         val art = rememberSharedContentState(EVENT_ART_KEY)
+        val galleryImageTransition: @Composable (index: Int) -> Modifier = { index ->
+            Modifier.sharedElementWithCallerManagedVisibility(rememberSharedContentState(GalleryImageKey(index)), visible = viewingImage != index)
+        }
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -370,6 +376,7 @@ private fun EventDetailsLayout(
                         onOpenLinkActions = state::openLinkActionsSheet,
                         gallery = gallery,
                         onOpenImage = { viewingImage = it },
+                        galleryImageTransition = galleryImageTransition,
                         wide = wide,
                         modifier = Modifier.widthIn(max = contentWidth).fillMaxWidth().align(Alignment.CenterHorizontally),
                     )
@@ -401,7 +408,15 @@ private fun EventDetailsLayout(
                     gallery,
                     viewingImage ?: 0,
                     state.preferredLanguages,
-                    firstImageModifier = Modifier.sharedBounds(art, this),
+                    transitionModifier = { page ->
+                        if (cover != null && page == 0) {
+                            Modifier.sharedBounds(art, this@AnimatedVisibility)
+                        } else {
+                            Modifier.sharedElement(rememberSharedContentState(GalleryImageKey(page)), this@AnimatedVisibility)
+                        }
+                    },
+                    onPageChange = { page -> if (viewingImage != null) viewingImage = page },
+                    onOpenImageActions = { url -> state.openLinkActionsSheet(url, title = null) },
                     onClose = { viewingImage = null },
                 )
             }
@@ -494,9 +509,10 @@ private fun EventPageBody(
     changes: @Composable () -> Unit,
     onRetry: (() -> Unit)?,
     retrying: Boolean,
-    onOpenLinkActions: (url: String) -> Unit,
+    onOpenLinkActions: (url: String, title: String?) -> Unit,
     gallery: List<Media>,
     onOpenImage: (index: Int) -> Unit,
+    galleryImageTransition: @Composable (index: Int) -> Modifier,
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -517,7 +533,13 @@ private fun EventPageBody(
         val galleryRow = @Composable {
             if (thumbnails.isNotEmpty()) {
                 val skipped = gallery.size - thumbnails.size
-                EventGalleryRow(thumbnails, preferredLanguages, { onOpenImage(it + skipped) }, Modifier.padding(top = Spacing.md))
+                EventGalleryRow(
+                    thumbnails,
+                    preferredLanguages,
+                    { onOpenImage(it + skipped) },
+                    Modifier.padding(top = Spacing.md),
+                    transitionModifier = { galleryImageTransition(it + skipped) },
+                )
             }
         }
         val whenAndWhere = @Composable {
@@ -606,7 +628,8 @@ private fun OpenEvnt.descriptionTexts(preferredLanguages: List<String>) = compon
 }
 
 @Composable
-private fun Description(data: OpenEvnt, preferredLanguages: List<String>, onLinkClick: (url: String) -> Unit) {
+private fun Description(data: OpenEvnt, preferredLanguages: List<String>, onOpenLinkActions: (url: String, title: String?) -> Unit) {
+    val uriHandler = LocalUriHandler.current
     val texts = remember(data, preferredLanguages) { data.descriptionTexts(preferredLanguages) }
     val languages = remember(data) { data.heldInLanguages() }
     if (texts.isEmpty() && languages.isEmpty()) return
@@ -615,7 +638,7 @@ private fun Description(data: OpenEvnt, preferredLanguages: List<String>, onLink
         Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for (text in texts) when (text) {
                 is DescriptionText.Plain -> Text(text.text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                is DescriptionText.Formatted -> MarkdownView(text.blocks, onLinkClick)
+                is DescriptionText.Formatted -> MarkdownView(text.blocks, onLinkClick = { url, _ -> uriHandler.openUri(url) }, onLinkLongPress = onOpenLinkActions)
             }
             if (languages.isNotEmpty()) HeldInLanguagesLine(languages)
         }

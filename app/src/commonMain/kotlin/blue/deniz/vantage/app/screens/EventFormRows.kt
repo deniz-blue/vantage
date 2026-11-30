@@ -68,6 +68,7 @@ import blue.deniz.vantage.ui.Text
 import blue.deniz.vantage.ui.SheetTitle
 import blue.deniz.vantage.ui.TextInput
 import blue.deniz.vantage.app.ui.linkText
+import blue.deniz.vantage.app.ui.translatedName
 import blue.deniz.vantage.core.Markdown
 import directory.evnt.Component
 import directory.evnt.Occurrence
@@ -244,7 +245,7 @@ internal fun LinkRows(
     onRemove: (Int) -> Unit,
     onMove: (fromLinkIndex: Int, toLinkIndex: Int) -> Unit,
     onAdd: () -> Unit,
-    onLongPress: (url: String) -> Unit,
+    onLongPress: (url: String, title: String?) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     ReorderableColumn(
@@ -263,7 +264,7 @@ internal fun LinkRows(
                     icon = AppIcons.Link,
                     supporting = text.supporting,
                     onClick = { onEdit(index) },
-                    onLongClick = { onLongPress(link.url) },
+                    onLongClick = { onLongPress(link.url, link.translatedName(preferredLanguages)) },
                     elevation = elevation,
                     trailing = {
                         Row {
@@ -295,7 +296,7 @@ internal fun DescriptionField(
     value: TextFieldValue,
     onChange: (TextFieldValue) -> Unit,
     onEditingChange: (Boolean) -> Unit,
-    onLinkClick: (url: String) -> Unit,
+    onLinkClick: (url: String, text: String) -> Unit,
 ) {
     val text = value.text
     var previewing by rememberSaveable { mutableStateOf(false) }

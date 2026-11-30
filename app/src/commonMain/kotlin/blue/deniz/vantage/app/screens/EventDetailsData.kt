@@ -30,7 +30,7 @@ import directory.evnt.Component
 import kotlinx.datetime.toLocalDateTime
 
 @Composable
-internal fun DataSection(event: ResolvedEvent, formatting: EventFormatting, onOpenLinkActions: (url: String) -> Unit, atColumnTop: Boolean = false) {
+internal fun DataSection(event: ResolvedEvent, formatting: EventFormatting, onOpenLinkActions: (url: String, title: String?) -> Unit, atColumnTop: Boolean = false) {
     val uriHandler = LocalUriHandler.current
     val updatedAt = event.updatedAt?.toLocalDateTime(formatting.timeZone)
     val sources = event.data?.components.orEmpty().filterIsInstance<Component.Source>()
@@ -45,7 +45,7 @@ internal fun DataSection(event: ResolvedEvent, formatting: EventFormatting, onOp
             LinkButton(
                 LinkText.of(source.url, name = null),
                 onClick = { uriHandler.openUri(source.url) },
-                onLongClick = { onOpenLinkActions(source.url) },
+                onLongClick = { onOpenLinkActions(source.url, null) },
                 enabled = true,
             )
         }

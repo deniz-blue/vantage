@@ -678,7 +678,7 @@ fun AboutScreen(state: AppState) {
                 ListRow(
                     link.label,
                     onClick = { uriHandler.openUri(link.url) },
-                    onLongClick = { state.openLinkActionsSheet(link.url) },
+                    onLongClick = { state.openLinkActionsSheet(link.url, link.label) },
                     trailing = { Icon(AppIcons.ExternalLink) },
                 )
             }

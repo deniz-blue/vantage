@@ -173,7 +173,7 @@ private fun RelatedEventRow(state: AppState, item: RelatedEvent) {
             opensLink -> ({ uriHandler.openUri(item.target) })
             else -> null
         },
-        onLongClick = if (opensLink) ({ state.openLinkActionsSheet(item.target) }) else null,
+        onLongClick = if (opensLink) ({ state.openLinkActionsSheet(item.target, title = null) }) else null,
         trailing = trailingIcon?.let { icon -> { Icon(icon, size = IconSize.sm, tint = MaterialTheme.colorScheme.onSurfaceVariant) } },
     )
 }

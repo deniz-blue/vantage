@@ -27,6 +27,9 @@ fun OpenEvnt.galleryMedia(): List<Media> {
     return if (coverIndex < 0) all else listOf(cover) + all.filterIndexed { index, _ -> index != coverIndex }
 }
 
+fun Media.aspectRatio(): Float? =
+    sources.firstOrNull()?.dimensions?.takeIf { it.width > 0 && it.height > 0 }?.let { (it.width / it.height).toFloat() }
+
 fun OpenEvnt.withBackgroundSplashMedia(media: Media?): OpenEvnt {
     val current = components.orEmpty()
     val index = current.indexOfFirst { it.isBackgroundSplash() }

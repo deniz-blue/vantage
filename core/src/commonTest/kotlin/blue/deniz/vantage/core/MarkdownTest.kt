@@ -155,6 +155,12 @@ class MarkdownTest {
     }
 
     @Test
+    fun tableRowsHaveTheHeadersColumnCount() {
+        val table = Markdown.parse("| Day | Hall |\n|---|---|\n| Sat |\n| Sun | C | extra |").single() as Table
+        assertEquals(listOf(listOf(listOf(plain("Sat")), emptyList()), listOf(listOf(plain("Sun")), listOf(plain("C")))), table.rows)
+    }
+
+    @Test
     fun htmlTagsAreDropped() {
         assertEquals(listOf(Paragraph(listOf(plain("a b")))), Markdown.parse("a <br> b"))
         assertEquals(listOf(Paragraph(listOf(plain("block")))), Markdown.parse("<div>block</div>"))

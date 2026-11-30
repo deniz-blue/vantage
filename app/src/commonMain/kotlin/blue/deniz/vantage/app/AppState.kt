@@ -436,11 +436,14 @@ class AppState(
 
     var linkActionsSheetUrl by mutableStateOf<String?>(null)
         private set
+    var linkActionsSheetTitle by mutableStateOf<String?>(null)
+        private set
     var linkActionsSheetOpen by mutableStateOf(false)
         private set
 
-    fun openLinkActionsSheet(url: String) {
+    fun openLinkActionsSheet(url: String, title: String?) {
         linkActionsSheetUrl = url
+        linkActionsSheetTitle = title?.trim()?.takeIf { it.isNotEmpty() && it != url }
         linkActionsSheetOpen = true
     }
 

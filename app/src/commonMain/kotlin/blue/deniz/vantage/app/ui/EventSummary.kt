@@ -92,8 +92,11 @@ data class LinkText(val headline: String, val supporting: String?) {
     }
 }
 
+fun Component.Link.translatedName(preferredLanguages: List<String>): String? =
+    name.takeIf { it.hasText() }?.translate(preferredLanguages)
+
 fun Component.Link.linkText(preferredLanguages: List<String>): LinkText =
-    LinkText.of(url, name.takeIf { it.hasText() }?.translate(preferredLanguages))
+    LinkText.of(url, translatedName(preferredLanguages))
 
 fun OpenEvnt.cardLines(formatting: EventFormatting, preferredLanguages: List<String>): List<SummaryLine> = buildList {
     val groups = groupDates(shownOccurrences())

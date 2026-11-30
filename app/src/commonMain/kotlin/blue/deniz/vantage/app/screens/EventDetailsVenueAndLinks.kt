@@ -41,6 +41,7 @@ import blue.deniz.vantage.ui.MenuItem
 import blue.deniz.vantage.ui.Text
 import blue.deniz.vantage.core.coordinates
 import blue.deniz.vantage.app.ui.linkText
+import blue.deniz.vantage.app.ui.translatedName
 import blue.deniz.vantage.app.ui.LinkText
 import blue.deniz.vantage.core.MapLinks
 import blue.deniz.vantage.core.MapPlace
@@ -109,7 +110,7 @@ private fun OpenInMapsPage(place: MapPlace, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun LinkSection(links: List<Component.Link>, preferredLanguages: List<String>, onLongPress: (url: String) -> Unit, atColumnTop: Boolean = false) {
+internal fun LinkSection(links: List<Component.Link>, preferredLanguages: List<String>, onLongPress: (url: String, title: String?) -> Unit, atColumnTop: Boolean = false) {
     if (links.isEmpty()) return
     val uriHandler = LocalUriHandler.current
     ListSection(Modifier.padding(top = if (atColumnTop) 0.dp else Spacing.md), title = "Links") {
@@ -117,7 +118,7 @@ internal fun LinkSection(links: List<Component.Link>, preferredLanguages: List<S
             LinkButton(
                 link.linkText(preferredLanguages),
                 onClick = { uriHandler.openUri(link.url) },
-                onLongClick = { onLongPress(link.url) },
+                onLongClick = { onLongPress(link.url, link.translatedName(preferredLanguages)) },
                 enabled = link.disabled != true,
             )
         }

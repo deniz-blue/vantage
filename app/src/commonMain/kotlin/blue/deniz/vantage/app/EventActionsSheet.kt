@@ -237,13 +237,15 @@ fun LinkActionsSheet(state: AppState) {
     val share = rememberShareText()
     BottomSheet(visible = state.linkActionsSheetOpen, onDismiss = state::closeLinkActionsSheet) {
         if (url == null) return@BottomSheet
-        Text(
-            url,
-            Modifier.padding(horizontal = Spacing.md),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Column(Modifier.padding(horizontal = Spacing.md)) {
+            state.linkActionsSheetTitle?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+            Text(
+                url,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         Column {
             ActionButton("Open", AppIcons.ExternalLink) {
                 state.closeLinkActionsSheet()

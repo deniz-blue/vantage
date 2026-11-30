@@ -63,4 +63,11 @@ class CoverImageTest {
         assertEquals(Media(listOf(Media.Source("https://a.example/new.jpg")), alt = mapOf("en" to "Hall")), described.withImageAddress("https://a.example/new.jpg"))
         assertEquals(Media(listOf(Media.Source("https://a.example/new.jpg"))), null.withImageAddress("https://a.example/new.jpg"))
     }
+
+    @Test
+    fun theAspectRatioComesFromTheFirstSourcesDimensions() {
+        assertEquals(2f, Media(listOf(Media.Source("https://a.example/map.webp", dimensions = Media.Dimensions(2400.0, 1200.0)))).aspectRatio())
+        assertNull(poster.aspectRatio())
+        assertNull(Media(listOf(Media.Source("https://a.example/broken.webp", dimensions = Media.Dimensions(2400.0, 0.0)))).aspectRatio())
+    }
 }

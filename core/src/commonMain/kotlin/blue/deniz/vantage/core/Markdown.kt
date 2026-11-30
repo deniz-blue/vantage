@@ -104,7 +104,8 @@ private class MarkdownTreeReader(private val source: String) {
     private fun table(node: ASTNode): MarkdownBlock.Table {
         fun cells(row: ASTNode) = row.children.filter { it.type == GfmToken.CELL }.map { spans(it.children).trimmed() }
         val header = node.child(GfmElement.HEADER)?.let(::cells).orEmpty()
-        return MarkdownBlock.Table(header, node.children.filter { it.type == GfmElement.ROW }.map(::cells))
+        val rows = node.children.filter { it.type == GfmElement.ROW }.map { row -> cells(row).take(header.size).let { it + List(header.size - it.size) { emptyList() } } }
+        return MarkdownBlock.Table(header, rows)
     }
 
     private fun spans(nodes: List<ASTNode>, style: MarkdownSpan = MarkdownSpan("")): List<MarkdownSpan> =

@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -46,6 +47,7 @@ fun OpenEvntImage(
     contentScale: ContentScale = ContentScale.Crop,
     onShown: () -> Unit = {},
     onFailed: () -> Unit = {},
+    onLoaded: (aspectRatio: Float?) -> Unit = {},
 ) {
     val url = media.sources.firstOrNull()?.url ?: return
     val dominantColor = remember(media.presentation?.dominantColor) { media.presentation?.dominantColor?.let(::hexColor) }
@@ -62,7 +64,10 @@ fun OpenEvntImage(
             placeholder = blurhashPainter,
             error = blurhashPainter,
             contentScale = contentScale,
-            onSuccess = { onShown() },
+            onSuccess = { success ->
+                onShown()
+                onLoaded(success.painter.intrinsicSize.takeIf { it.isSpecified && it.width > 0f && it.height > 0f }?.let { it.width / it.height })
+            },
             onError = { onFailed() },
         )
     }
