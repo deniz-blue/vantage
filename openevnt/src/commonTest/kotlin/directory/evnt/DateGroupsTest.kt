@@ -66,4 +66,12 @@ class DateGroupsTest {
         assertIs<DateGroup.Dates.Single>(groupDates(listOf(occurrence("2026-06[UTC]"))).single().dates)
         assertEquals(emptyList(), groupDates(listOf(occurrence())))
     }
+
+    @Test
+    fun severalMonthOrYearOnlyOccurrencesStayListed() {
+        val months = groupDates(listOf(occurrence("2027-03[UTC]"), occurrence("2027-04[UTC]"))).single().dates
+        assertEquals(DateGroup.Dates.Days(listOf(PartialDate.parse("2027-03[UTC]"), PartialDate.parse("2027-04[UTC]"))), months)
+        val years = groupDates(listOf(occurrence("2027[UTC]"), occurrence("2028[UTC]"))).single().dates
+        assertEquals(DateGroup.Dates.Days(listOf(PartialDate.parse("2027[UTC]"), PartialDate.parse("2028[UTC]"))), years)
+    }
 }

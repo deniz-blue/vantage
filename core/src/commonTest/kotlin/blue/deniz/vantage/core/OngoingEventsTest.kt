@@ -22,6 +22,14 @@ private val evening = Occurrence(start = PartialDate.Time(2026, 11, 21, 18, 0, V
 
 class OngoingEventsTest {
     @Test
+    fun aDayStartEndingBeforeTheSetTimeIsOngoingFromTheStartOfTheDay() {
+        val event = eventOn(Occurrence(start = PartialDate.Day(2026, 11, 21, VILNIUS), end = PartialDate.Time(2026, 11, 21, 8, 0, VILNIUS)))
+        val range = event.occurrences!!.single().ongoingRange(LocalTime(9, 0))!!
+        assertTrue(range.start < range.end)
+        assertEquals(event.occurrences!!.single(), event.ongoingOccurrenceAt(Instant.parse("2026-11-21T05:00:00Z"), LocalTime(9, 0)))
+    }
+
+    @Test
     fun anOccurrenceIsOngoingFromItsStartUntilItsEnd() {
         val event = eventOn(evening)
         assertNull(event.ongoingOccurrenceAt(Instant.parse("2026-11-21T15:59:00Z"), halfPastTen))

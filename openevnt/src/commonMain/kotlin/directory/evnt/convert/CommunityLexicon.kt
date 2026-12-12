@@ -70,8 +70,7 @@ object CommunityLexicon {
             components = venueComponents.filter { it !is Component.Coordinates || it === firstCoordinates }.orNullIfEmpty(),
         ).takeIf { it != Venue() }
 
-        val start = event.string("startsAt")?.let { parseWrittenDate(it, options.timeZoneId) }
-        val end = event.string("endsAt")?.let { parseWrittenDate(it, options.timeZoneId) }
+        val (start, end) = parseWrittenRange(event.string("startsAt"), event.string("endsAt"), options.timeZoneId)
 
         for (uri in event.objects("uris")) uri.string("uri")?.let { components += linkTo(it, uri.string("name"), language) }
 

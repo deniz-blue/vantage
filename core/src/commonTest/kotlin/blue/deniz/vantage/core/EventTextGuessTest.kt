@@ -126,4 +126,22 @@ class EventTextGuessTest {
     fun aVersionNumberIsNotADate() {
         assertEquals(emptyList(), guess("Release party for v1.2").occurrences)
     }
+
+    @Test
+    fun aDateAndTimeRangeAcrossTwoDaysIsOneOccurrence() {
+        assertEquals(
+            listOf(Occurrence(start = PartialDate.Time(2026, 12, 31, 23, 0, VILNIUS), end = PartialDate.Time(2027, 1, 1, 2, 0, VILNIUS))),
+            guess("New Year's Eve Dec 31 23:00 - Jan 1 02:00").occurrences,
+        )
+    }
+
+    @Test
+    fun twoDatesWithTheirOwnTimesStayTwoOccurrences() {
+        assertEquals(2, guess("Dec 12 19:00 and Dec 13 20:00").occurrences.size)
+    }
+
+    @Test
+    fun aClockTimeRightAfterAMonthNameIsNotADay() {
+        assertEquals(emptyList(), guess("Workshop Feb 18:00").occurrences)
+    }
 }

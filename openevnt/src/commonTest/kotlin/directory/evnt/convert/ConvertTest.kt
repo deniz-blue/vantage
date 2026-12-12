@@ -101,6 +101,17 @@ class CommunityLexiconTest {
             event.components,
         )
     }
+
+    @Test
+    fun anEndAtMidnightAfterAnEveningStartStaysATime() {
+        val event = CommunityLexicon.read(
+            """{"${'$'}type":"community.lexicon.calendar.event","name":"Night","startsAt":"2027-01-02T18:00:00.000Z","endsAt":"2027-01-02T22:00:00.000Z"}""",
+            ConvertOptions(timeZoneId = "Europe/Vilnius"),
+        )
+        val occurrence = event.occurrences!!.single()
+        assertEquals(PartialDate.parse("2027-01-02T20:00[Europe/Vilnius]"), occurrence.start)
+        assertEquals(PartialDate.parse("2027-01-03T00:00[Europe/Vilnius]"), occurrence.end)
+    }
 }
 
 class ICalendarTest {

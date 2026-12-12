@@ -26,7 +26,29 @@ private val LANGUAGE_TAG = Regex("""[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*""")
 private val HTML_LINE_BREAK = Regex("""<br\s*/?>|</p>\s*<p[^>]*>""", RegexOption.IGNORE_CASE)
 private val HTML_TAG = Regex("""<[^>]+>""")
 private val HTML_ENTITY = Regex("""&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);""")
-private val NAMED_ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+private val NAMED_ENTITIES = mapOf(
+    "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ",
+    "ndash" to "–", "mdash" to "—", "hellip" to "…", "lsquo" to "‘", "rsquo" to "’", "ldquo" to "“", "rdquo" to "”",
+    "laquo" to "«", "raquo" to "»", "bull" to "•", "middot" to "·", "copy" to "©", "reg" to "®", "trade" to "™", "euro" to "€", "pound" to "£",
+    "eacute" to "é", "egrave" to "è", "ecirc" to "ê", "euml" to "ë", "aacute" to "á", "agrave" to "à", "acirc" to "â", "auml" to "ä", "aring" to "å",
+    "iacute" to "í", "icirc" to "î", "iuml" to "ï", "oacute" to "ó", "ocirc" to "ô", "ouml" to "ö", "oslash" to "ø", "uacute" to "ú", "ucirc" to "û",
+    "uuml" to "ü", "ccedil" to "ç", "ntilde" to "ñ", "szlig" to "ß",
+    "Eacute" to "É", "Auml" to "Ä", "Ouml" to "Ö", "Uuml" to "Ü", "Ccedil" to "Ç",
+)
+
+private const val FIRST_SUPPLEMENTARY_CODE_POINT = 0x10000
+private const val LAST_CODE_POINT = 0x10FFFF
+private const val FIRST_SURROGATE = 0xD800
+private const val LAST_SURROGATE = 0xDFFF
+
+private fun stringOfCodePoint(codePoint: Int): String? = when {
+    codePoint < 1 || codePoint > LAST_CODE_POINT || codePoint in FIRST_SURROGATE..LAST_SURROGATE -> null
+    codePoint < FIRST_SUPPLEMENTARY_CODE_POINT -> codePoint.toChar().toString()
+    else -> {
+        val offset = codePoint - FIRST_SUPPLEMENTARY_CODE_POINT
+        "${(FIRST_SURROGATE + (offset shr 10)).toChar()}${(0xDC00 + (offset and 0x3FF)).toChar()}"
+    }
+}
 
 private fun decodeEntities(text: String) = HTML_ENTITY.replace(text) { match ->
     val entity = match.groupValues[1]
@@ -35,11 +57,7 @@ private fun decodeEntities(text: String) = HTML_ENTITY.replace(text) { match ->
         entity.startsWith("#") -> entity.drop(1).toIntOrNull()
         else -> null
     }
-    when {
-        codePoint != null && codePoint in 1..0xFFFF -> codePoint.toChar().toString()
-        codePoint != null -> match.value
-        else -> NAMED_ENTITIES[entity] ?: match.value
-    }
+    if (codePoint != null) stringOfCodePoint(codePoint) ?: match.value else NAMED_ENTITIES[entity] ?: match.value
 }
 
 private fun plainTextOfHtml(text: String) =
@@ -137,8 +155,7 @@ object SchemaOrg {
         val showings = events.filter { it.text("name")?.let(::decodeEntities) == name }
 
         val occurrences = showings.mapNotNull { showing ->
-            val start = showing.text("startDate")?.let { parseWrittenDate(it, options.timeZoneId) }
-            val end = showing.text("endDate")?.let { parseWrittenDate(it, options.timeZoneId) }
+            val (start, end) = parseWrittenRange(showing.text("startDate"), showing.text("endDate"), options.timeZoneId)
             if (start == null && end == null) return@mapNotNull null
             Occurrence(
                 start = start,

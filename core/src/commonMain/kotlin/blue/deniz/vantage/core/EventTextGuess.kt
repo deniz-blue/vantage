@@ -34,7 +34,7 @@ private val DAY_MONTH_DATE = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val MONTH_DAY_DATE = Regex(
-    """\b$ENGLISH_MONTH\b\.?\s+(\d{1,2})$ORDINAL\b(?:$RANGE_DASH(\d{1,2})$ORDINAL\b)?(?:,?\s+(\d{4})\b)?""",
+    """\b$ENGLISH_MONTH\b\.?\s+(\d{1,2})(?![:.]\d)$ORDINAL\b(?:$RANGE_DASH(\d{1,2})$ORDINAL\b)?(?:,?\s+(\d{4})\b)?""",
     RegexOption.IGNORE_CASE,
 )
 private val NUMERIC_DATE = Regex("""(?<![\w./:-])(\d{1,2})[./](\d{1,2})(?:[./](\d{4}|\d{2}))?(?![\w/:]|\.\d)""")
@@ -100,8 +100,12 @@ fun guessEventFromText(text: String, today: LocalDate, timeZoneId: String, langu
             dates.isNotEmpty() && times.isNotEmpty() -> {
                 addDays(datesWaitingForTime)
                 datesWaitingForTime = emptyList()
-                val paired = if (dates.size == times.size) dates.zip(times) else dates.map { it to times.first() }
-                paired.forEach { (date, time) -> occurrences += occurrenceOf(date, time, timeZoneId) }
+                val spanning = spanningOccurrence(withoutLinks, dates, times, timeZoneId)
+                if (spanning != null) occurrences += spanning
+                else {
+                    val paired = if (dates.size == times.size) dates.zip(times) else dates.map { it to times.first() }
+                    paired.forEach { (date, time) -> occurrences += occurrenceOf(date, time, timeZoneId) }
+                }
             }
             dates.isNotEmpty() -> {
                 addDays(datesWaitingForTime)
@@ -158,6 +162,15 @@ private fun occurrenceOf(date: DateMention, time: TimeMention?, timeZoneId: Stri
     val endTime = time.end ?: return Occurrence(start = start)
     val end = date.end?.let { PartialDate.Day(it, timeZoneId).toTime(endTime.hour, endTime.minute) } ?: start.endAtTimeOfDay(endTime.hour, endTime.minute)
     return Occurrence(start = start, end = end)
+}
+
+private fun spanningOccurrence(line: String, dates: List<DateMention>, times: List<TimeMention>, timeZoneId: String): Occurrence? {
+    if (dates.size != 2 || times.size != 2 || times.any { it.end != null }) return null
+    val parts = (dates.map { it.range } + times.map { it.range }).sortedBy { it.first }
+    if (!RANGE_JOIN.matches(line.substring(parts[1].last + 1, parts[2].first))) return null
+    val start = PartialDate.Day(dates[0].start, timeZoneId).toTime(times[0].start.hour, times[0].start.minute)
+    val end = PartialDate.Day(dates[1].start, timeZoneId).toTime(times[1].start.hour, times[1].start.minute)
+    return Occurrence(start = start, end = end).takeIf { end.startInstant > start.startInstant }
 }
 
 private fun datesIn(line: String, today: LocalDate): List<DateMention> {

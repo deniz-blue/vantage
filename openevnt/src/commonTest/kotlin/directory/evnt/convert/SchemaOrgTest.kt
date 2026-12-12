@@ -177,4 +177,43 @@ class SchemaOrgTest {
         assertFalse(SchemaOrg.looksLikeSchemaOrgEvent("<html><body>Nothing here</body></html>"))
         assertFailsWith<IllegalArgumentException> { SchemaOrg.read(text) }
     }
+
+    private fun pageFor(startDate: String, endDate: String? = null, name: String = "Night") = page(
+        """{"@context":"https://schema.org","@type":"Event","name":"$name","startDate":"$startDate"${endDate?.let { ""","endDate":"$it"""" }.orEmpty()}}""",
+    )
+
+    private fun occurrenceOf(startDate: String, endDate: String?) =
+        SchemaOrg.read(pageFor(startDate, endDate), ConvertOptions(timeZoneId = "Europe/Vilnius")).occurrences!!.single()
+
+    @Test
+    fun anEndAtMidnightAfterAnEveningStartStaysATime() {
+        val occurrence = occurrenceOf("2027-01-02T20:00:00+02:00", "2027-01-03T00:00:00+02:00")
+        assertEquals(date("2027-01-02T20:00[Europe/Vilnius]"), occurrence.start)
+        assertEquals(date("2027-01-03T00:00[Europe/Vilnius]"), occurrence.end)
+    }
+
+    @Test
+    fun aStartAtMidnightWithATimedEndStaysATime() {
+        val occurrence = occurrenceOf("2027-01-14T00:00:00+02:00", "2027-01-14T03:00:00+02:00")
+        assertEquals(date("2027-01-14T00:00[Europe/Vilnius]"), occurrence.start)
+        assertEquals(date("2027-01-14T03:00[Europe/Vilnius]"), occurrence.end)
+    }
+
+    @Test
+    fun aMidnightToMidnightRangeStaysDays() {
+        val occurrence = occurrenceOf("2027-01-02T00:00:00+02:00", "2027-01-03T00:00:00+02:00")
+        assertEquals(date("2027-01-02[Europe/Vilnius]"), occurrence.start)
+        assertEquals(date("2027-01-03[Europe/Vilnius]"), occurrence.end)
+    }
+
+    @Test
+    fun anEndBeforeTheStartIsDropped() {
+        assertNull(occurrenceOf("2027-01-02T20:00:00+02:00", "2027-01-02T18:00:00+02:00").end)
+    }
+
+    @Test
+    fun decodesEmojiAndTypographicEntitiesInNames() {
+        val event = SchemaOrg.read(pageFor("2027-01-02", name = "Caf&eacute; &#x1F389; party &ndash; 18&#43; &hellip;"))
+        assertEquals(mapOf("en" to "Café 🎉 party – 18+ …"), event.name)
+    }
 }

@@ -9,6 +9,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
@@ -110,12 +111,13 @@ private fun CalendarComponent.status(): OpenEvnt.Status? = when (first("STATUS")
 
 data class ICalendarEntry(val uid: String, val event: OpenEvnt)
 
-private fun CalendarComponent.recurrenceDateOrNull(fallbackTimeZoneId: String) =
-    first("RECURRENCE-ID")?.dateOrNull(fallbackTimeZoneId)?.let(::localDateOf)
+private fun CalendarComponent.recurrenceDateOrNull(fallbackTimeZoneId: String, startZone: TimeZone?) =
+    first("RECURRENCE-ID")?.dateOrNull(fallbackTimeZoneId)?.let { localDateOf(it, startZone) }
 
-private fun localDateOf(date: PartialDate): LocalDate? = when (date) {
-    is PartialDate.Day -> date.toLocalDate()
-    is PartialDate.Time -> date.toLocalDate()
+private fun localDateOf(date: PartialDate, zone: TimeZone? = null): LocalDate? = when {
+    date is PartialDate.Day -> date.toLocalDate()
+    date is PartialDate.Time && zone != null -> date.startInstant.toLocalDateTime(zone).date
+    date is PartialDate.Time -> date.toLocalDate()
     else -> null
 }
 
@@ -137,12 +139,15 @@ private fun CalendarComponent.occurrence(fallbackTimeZoneId: String, eventStatus
     val start = first("DTSTART")?.dateOrNull(fallbackTimeZoneId) ?: return null
     val end = first("DTEND")?.dateOrNull(fallbackTimeZoneId, exclusiveEnd = true)
     val cancelledAlone = status() == OpenEvnt.Status.Cancelled && eventStatus != OpenEvnt.Status.Cancelled
-    return Occurrence(start = start, end = end, status = if (cancelledAlone) Occurrence.Status.Cancelled else null)
+    return occurrenceOf(start, end, cancelledAlone)
 }
 
-private fun CalendarComponent.excludedDates(fallbackTimeZoneId: String): Set<LocalDate> =
+private fun occurrenceOf(start: PartialDate, end: PartialDate?, cancelled: Boolean) =
+    Occurrence(start = start, end = end?.takeUnless(start::isAfter), status = if (cancelled) Occurrence.Status.Cancelled else null)
+
+private fun CalendarComponent.excludedDates(fallbackTimeZoneId: String, startZone: TimeZone?): Set<LocalDate> =
     all("EXDATE").flatMap { line ->
-        line.value.split(',').mapNotNull { value -> ContentLine(line.name, line.parameters, value).dateOrNull(fallbackTimeZoneId)?.let(::localDateOf) }
+        line.value.split(',').mapNotNull { value -> ContentLine(line.name, line.parameters, value).dateOrNull(fallbackTimeZoneId)?.let { localDateOf(it, startZone) } }
     }.toSet()
 
 private fun CalendarComponent.toOpenEvnt(id: String, occurrences: List<Occurrence>, options: ConvertOptions): OpenEvnt {
@@ -178,7 +183,8 @@ object ICalendar {
                 val main = versions.firstOrNull { it.first("RECURRENCE-ID") == null } ?: versions.first()
                 val status = main.status()
                 val first = main.occurrence(zone, status) ?: return@mapNotNull null
-                val overrides = versions.filter { it !== main }.mapNotNull { override -> override.recurrenceDateOrNull(zone)?.let { it to override } }.toMap()
+                val startZone = (first.start as? PartialDate.Time)?.timeZone
+                val overrides = versions.filter { it !== main }.mapNotNull { override -> override.recurrenceDateOrNull(zone, startZone)?.let { it to override } }.toMap()
                 val rule = main.first("RRULE")?.value?.let { value ->
                     RecurrenceRule.parse(value) { until -> ContentLine("UNTIL", emptyMap(), until).dateOrNull(zone)?.let { lastRepeatDate(it, first.start) } }
                 }
@@ -186,7 +192,7 @@ object ICalendar {
                 val occurrences = if (rule == null || firstDate == null) {
                     sequenceOf(first)
                 } else {
-                    val excluded = main.excludedDates(zone)
+                    val excluded = main.excludedDates(zone, startZone)
                     rule.datesFrom(firstDate)
                         .takeWhile { it <= within.endInclusive }
                         .filter { it !in excluded }
@@ -215,7 +221,7 @@ object ICalendar {
             val start = event.first("DTSTART")?.dateOrNull(options.timeZoneId) ?: return@mapNotNull null
             val end = event.first("DTEND")?.dateOrNull(options.timeZoneId, exclusiveEnd = true)
             val cancelledAlone = event.status() == OpenEvnt.Status.Cancelled && status != OpenEvnt.Status.Cancelled
-            Occurrence(start = start, end = end, status = if (cancelledAlone) Occurrence.Status.Cancelled else null)
+            occurrenceOf(start, end, cancelledAlone)
         }
 
         val components = buildList<Component> {

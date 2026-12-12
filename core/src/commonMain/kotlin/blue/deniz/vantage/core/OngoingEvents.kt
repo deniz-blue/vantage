@@ -15,7 +15,7 @@ fun Occurrence.ongoingRange(timeOfDayForDayOnlyStarts: LocalTime): TimeRange? {
     val range = timeRange() ?: return null
     val start = this.start
     return when {
-        start is PartialDate.Day -> range.copy(start = start.instantAt(timeOfDayForDayOnlyStarts))
+        start is PartialDate.Day -> range.copy(start = start.instantAt(timeOfDayForDayOnlyStarts).takeIf { it < range.end } ?: range.start)
         isOpenEnded -> range.copy(end = range.start + OPEN_ENDED_ONGOING_LIMIT)
         else -> range
     }

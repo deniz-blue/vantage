@@ -6,6 +6,7 @@ import directory.evnt.PartialDate
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ICalendarEntriesTest {
     private fun calendar(vararg lines: String) =
@@ -71,5 +72,37 @@ class ICalendarEntriesTest {
         assertEquals(92, daily.occurrences?.size)
         assertEquals("2026-10-01[Europe/Vilnius]", starts(daily).first())
         assertEquals(Occurrence.Status.Cancelled, daily.occurrences?.get(1)?.status)
+    }
+
+    @Test
+    fun anExceptionInUtcIsMatchedOnTheDateInTheEventsZone() {
+        val text = calendar(
+            "BEGIN:VEVENT", "UID:late", "SUMMARY:Late", "DTSTART;TZID=Europe/Vilnius:20270104T003000", "RRULE:FREQ=DAILY;COUNT=3",
+            "EXDATE:20270104T223000Z",
+            "END:VEVENT",
+        )
+        val late = ICalendar.readEntries(text, LocalDate(2027, 1, 1)..LocalDate(2027, 2, 1), options).single().event
+        assertEquals(listOf("2027-01-04T00:30[Europe/Vilnius]", "2027-01-06T00:30[Europe/Vilnius]"), starts(late))
+    }
+
+    @Test
+    fun aMovedInstanceInUtcReplacesTheInstanceOnTheDateInTheEventsZone() {
+        val text = calendar(
+            "BEGIN:VEVENT", "UID:late", "SUMMARY:Late", "DTSTART;TZID=Europe/Vilnius:20270104T003000", "RRULE:FREQ=DAILY;COUNT=3", "END:VEVENT",
+            "BEGIN:VEVENT", "UID:late", "RECURRENCE-ID:20270104T223000Z", "DTSTART;TZID=Europe/Vilnius:20270105T150000", "END:VEVENT",
+        )
+        val late = ICalendar.readEntries(text, LocalDate(2027, 1, 1)..LocalDate(2027, 2, 1), options).single().event
+        assertEquals(
+            listOf("2027-01-04T00:30[Europe/Vilnius]", "2027-01-05T15:00[Europe/Vilnius]", "2027-01-06T00:30[Europe/Vilnius]"),
+            starts(late),
+        )
+    }
+
+    @Test
+    fun anAllDayEventEndingTheSameDayItStartsHasNoEnd() {
+        val text = calendar("BEGIN:VEVENT", "UID:z", "SUMMARY:Zero", "DTSTART;VALUE=DATE:20270110", "DTEND;VALUE=DATE:20270110", "END:VEVENT")
+        val zero = ICalendar.readEntries(text, autumn.start..LocalDate(2027, 2, 1), options).single().event
+        assertEquals(null, zero.occurrences?.single()?.end)
+        assertTrue(OpenEvnt.issuesOf(zero.toJson()).none { "occurrences" in it.toString() })
     }
 }

@@ -49,7 +49,7 @@ private fun datesOf(occurrences: List<Occurrence>): DateGroup.Dates {
         return if (start != null && end != null && !isSameDay(start, end)) DateGroup.Dates.Range(start, end)
         else DateGroup.Dates.Single(start ?: end!!)
     }
-    val days = occurrences.mapNotNull { occurrence -> occurrence.start?.takeIf { it.has(Precision.Day) }?.roundedToDay() }
+    val days = occurrences.mapNotNull { occurrence -> occurrence.start?.roundedToDay() }
     val consecutive = days.zipWithNext().all { (one, other) -> isNextDay(one, other) }
     return if (days.size >= 2 && consecutive) DateGroup.Dates.Range(days.first(), days.last()) else DateGroup.Dates.Days(days)
 }
