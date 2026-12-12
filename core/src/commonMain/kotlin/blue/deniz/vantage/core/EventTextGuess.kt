@@ -61,6 +61,12 @@ private val URL = Regex("""https?://[^\s<>"]+""")
 private val URL_TRAILING_PUNCTUATION = ".,;:!?)]}'\""
 private val NAME_EDGE_PUNCTUATION = " \t-–—|,:;·•@"
 private val DANGLING_NAME_WORDS = setOf("at", "on", "from", "nuo", "@")
+private val UTC_OFFSET = Regex("""(?:\(\s*)?(?<![\p{L}\d])(?:UTC|GMT)(?:\s*([+\-−–])\s*(\d{1,2})(?::?00)?(?![\d:]))?(?![\p{L}\d])(?![+\-−–]\s*\d)(?:\s*\))?""")
+private val ZONE_ABBREVIATION = Regex("""(?:\(\s*)?(?<![\p{L}\d])(EST|EDT|PST|PDT|MST|MDT|CET|CEST|EET|EEST)(?![\p{L}\d])(?:\s*\))?""")
+private val ABBREVIATION_OFFSET_HOURS = mapOf(
+    "EST" to -5, "EDT" to -4, "MST" to -7, "MDT" to -6, "PST" to -8, "PDT" to -7,
+    "CET" to 1, "CEST" to 2, "EET" to 2, "EEST" to 3,
+)
 private val WEEKDAY_WORD = Regex("""\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|rsday|urday)?\b\.?""", RegexOption.IGNORE_CASE)
 
 private data class DateMention(val start: LocalDate, val end: LocalDate?, val range: IntRange)
@@ -69,10 +75,13 @@ private data class TimeOfDay(val hour: Int, val minute: Int) : Comparable<TimeOf
     override fun compareTo(other: TimeOfDay) = compareValuesBy(this, other, { it.hour }, { it.minute })
 }
 
+private data class ZoneMention(val timeZoneId: String, val range: IntRange)
+
 private data class TimeMention(val start: TimeOfDay, val end: TimeOfDay?, val range: IntRange)
 
 fun guessEventFromText(text: String, today: LocalDate, timeZoneId: String, language: String): EventTextGuess {
     val lines = text.lines()
+    val zoneId = lines.firstNotNullOfOrNull { zoneIn(it.replace(URL) { link -> " ".repeat(link.value.length) }) }?.timeZoneId ?: timeZoneId
     val links = URL.findAll(text).map { it.value.trimEnd { c -> c in URL_TRAILING_PUNCTUATION } }.distinct().toList()
     val occurrences = mutableListOf<Occurrence>()
     var datesWaitingForTime = emptyList<DateMention>()
@@ -80,10 +89,10 @@ fun guessEventFromText(text: String, today: LocalDate, timeZoneId: String, langu
     var nameLineIndex: Int? = null
     var name: String? = null
 
-    fun addDays(dates: List<DateMention>) = dates.forEach { occurrences += occurrenceOf(it, null, timeZoneId) }
+    fun addDays(dates: List<DateMention>) = dates.forEach { occurrences += occurrenceOf(it, null, zoneId) }
 
     lines.forEachIndexed { index, line ->
-        val withoutLinks = line.replace(URL) { " ".repeat(it.value.length) }
+        val withoutLinks = line.replace(URL) { " ".repeat(it.value.length) }.let { blankedZone(it) }
         PLACE_LINE.find(withoutLinks)?.let { match ->
             if (placeLine == null) placeLine = match.groups[1]?.value to match.groupValues[2].trim()
             return@forEachIndexed
@@ -100,11 +109,11 @@ fun guessEventFromText(text: String, today: LocalDate, timeZoneId: String, langu
             dates.isNotEmpty() && times.isNotEmpty() -> {
                 addDays(datesWaitingForTime)
                 datesWaitingForTime = emptyList()
-                val spanning = spanningOccurrence(withoutLinks, dates, times, timeZoneId)
+                val spanning = spanningOccurrence(withoutLinks, dates, times, zoneId)
                 if (spanning != null) occurrences += spanning
                 else {
                     val paired = if (dates.size == times.size) dates.zip(times) else dates.map { it to times.first() }
-                    paired.forEach { (date, time) -> occurrences += occurrenceOf(date, time, timeZoneId) }
+                    paired.forEach { (date, time) -> occurrences += occurrenceOf(date, time, zoneId) }
                 }
             }
             dates.isNotEmpty() -> {
@@ -112,7 +121,7 @@ fun guessEventFromText(text: String, today: LocalDate, timeZoneId: String, langu
                 datesWaitingForTime = dates
             }
             times.isNotEmpty() && datesWaitingForTime.isNotEmpty() -> {
-                datesWaitingForTime.forEach { occurrences += occurrenceOf(it, times.first(), timeZoneId) }
+                datesWaitingForTime.forEach { occurrences += occurrenceOf(it, times.first(), zoneId) }
                 datesWaitingForTime = emptyList()
             }
         }
@@ -159,9 +168,31 @@ private fun occurrenceOf(date: DateMention, time: TimeMention?, timeZoneId: Stri
     val startDay = PartialDate.Day(date.start, timeZoneId)
     if (time == null) return Occurrence(start = startDay, end = date.end?.let { PartialDate.Day(it, timeZoneId) })
     val start = startDay.toTime(time.start.hour, time.start.minute)
-    val endTime = time.end ?: return Occurrence(start = start)
+    val endTime = time.end ?: return Occurrence(start = start, end = date.end?.let { PartialDate.Day(it, timeZoneId) })
     val end = date.end?.let { PartialDate.Day(it, timeZoneId).toTime(endTime.hour, endTime.minute) } ?: start.endAtTimeOfDay(endTime.hour, endTime.minute)
     return Occurrence(start = start, end = end)
+}
+
+private fun zoneIn(line: String): ZoneMention? {
+    UTC_OFFSET.find(line)?.let { m ->
+        val hours = m.groupValues[2].toIntOrNull()?.let { if (m.groupValues[1] == "+") it else -it } ?: 0
+        offsetZone(hours)?.let { return ZoneMention(it, m.range) }
+    }
+    return ZONE_ABBREVIATION.find(line)?.let { m ->
+        offsetZone(ABBREVIATION_OFFSET_HOURS.getValue(m.groupValues[1]))?.let { ZoneMention(it, m.range) }
+    }
+}
+
+private fun blankedZone(line: String): String {
+    val zone = zoneIn(line) ?: return line
+    return line.replaceRange(zone.range, " ".repeat(zone.range.count()))
+}
+
+private fun offsetZone(hoursEastOfUtc: Int): String? = when {
+    hoursEastOfUtc == 0 -> "UTC"
+    hoursEastOfUtc in -12..-1 -> "Etc/GMT+${-hoursEastOfUtc}"
+    hoursEastOfUtc in 1..14 -> "Etc/GMT-$hoursEastOfUtc"
+    else -> null
 }
 
 private fun spanningOccurrence(line: String, dates: List<DateMention>, times: List<TimeMention>, timeZoneId: String): Occurrence? {

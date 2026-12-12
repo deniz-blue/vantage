@@ -144,4 +144,46 @@ class EventTextGuessTest {
     fun aClockTimeRightAfterAMonthNameIsNotADay() {
         assertEquals(emptyList(), guess("Workshop Feb 18:00").occurrences)
     }
+
+    @Test
+    fun aDateRangeWithOneStartTimeKeepsItsLastDay() {
+        val guessed = guess("Winter Fest 12.12 – 14.12 19:00")
+        assertEquals("Winter Fest", guessed.name)
+        assertEquals(
+            listOf(Occurrence(start = PartialDate.Time(2026, 12, 12, 19, 0, VILNIUS), end = PartialDate.Day(2026, 12, 14, VILNIUS))),
+            guessed.occurrences,
+        )
+    }
+
+    @Test
+    fun aUtcOffsetIsTheTimeZoneAndNotPartOfTheName() {
+        val guessed = guess("Online quiz Nov 5 19:00 (UTC+2)")
+        assertEquals("Online quiz", guessed.name)
+        assertEquals(listOf(Occurrence(start = PartialDate.Time(2026, 11, 5, 19, 0, "Etc/GMT-2"))), guessed.occurrences)
+    }
+
+    @Test
+    fun aZoneAbbreviationIsTheTimeZoneAndNotPartOfTheName() {
+        val guessed = guess("Watch party Nov 5 8pm EST")
+        assertEquals("Watch party", guessed.name)
+        assertEquals(listOf(Occurrence(start = PartialDate.Time(2026, 11, 5, 20, 0, "Etc/GMT+5"))), guessed.occurrences)
+    }
+
+    @Test
+    fun theZoneOnAnotherLineApplies() {
+        val guessed = guess("Quiz night\nNov 5 19:00\nTimes in GMT-5")
+        assertEquals("Etc/GMT+5", guessed.occurrences.single().start?.timeZoneId)
+    }
+
+    @Test
+    fun aWordThatLooksLikeAZoneStaysInTheName() {
+        val guessed = guess("Est Est Est party Nov 5 19:00")
+        assertEquals("Est Est Est party", guessed.name)
+        assertEquals(VILNIUS, guessed.occurrences.single().start?.timeZoneId)
+    }
+
+    @Test
+    fun anOffsetWithMinutesIsNotTakenAsUtc() {
+        assertEquals(VILNIUS, guess("Meetup Nov 5 19:00 GMT+5:30").occurrences.single().start?.timeZoneId)
+    }
 }
