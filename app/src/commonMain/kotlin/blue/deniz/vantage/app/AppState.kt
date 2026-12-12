@@ -141,7 +141,7 @@ class AppState(
         if (settings.copiesEventsToPhoneCalendar) phoneCalendarCopying = startCopyingToPhoneCalendar()
         eventNotifications?.let { notifications ->
             appScope.launch {
-                combine(store.observeList(), snapshotFlow { Triple(settings.startReminders, settings.showsOngoingEvent, now) }) { _, _ -> }
+                combine(store.observeList(), store.observeMarkers(), snapshotFlow { Triple(settings.startReminders, settings.showsOngoingEvent, now) }) { _, _, _ -> }
                     .debounce(EVENT_NOTIFICATIONS_DELAY)
                     .collect { loadCatching { notifications.update() } }
             }

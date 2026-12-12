@@ -20,6 +20,7 @@ import directory.evnt.translate
 import java.util.concurrent.TimeUnit
 
 const val EVENT_ID_EXTRA = "blue.deniz.vantage.EVENT_ID"
+const val MARKER_ID_EXTRA = "blue.deniz.vantage.MARKER_ID"
 private const val EVENT_CHECKS_WORK = "event-checks"
 private const val EVENT_CHANGES_CHANNEL = "event-changes"
 

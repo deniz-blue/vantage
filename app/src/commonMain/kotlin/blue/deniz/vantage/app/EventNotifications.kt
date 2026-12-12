@@ -4,6 +4,7 @@ import blue.deniz.vantage.app.ui.EventFormatting
 import blue.deniz.vantage.app.ui.UNTITLED_EVENT
 import blue.deniz.vantage.app.ui.translatedName
 import blue.deniz.vantage.app.ui.venueLine
+import blue.deniz.vantage.core.CalendarMarker
 import blue.deniz.vantage.core.EndedOngoingEvents
 import blue.deniz.vantage.core.OPEN_ENDED_ONGOING_LIMIT
 import blue.deniz.vantage.core.ResolvedEvent
@@ -31,7 +32,13 @@ private const val START_REMINDERS_SHOWN_UNTIL_KEY = "startRemindersShownUntil"
 private const val ENDED_ONGOING_EVENTS_KEY = "endedOngoingEvents"
 private val ONGOING_PROGRESS_REFRESH_INTERVAL = 5.minutes
 
-data class EventNotification(val key: String, val eventId: String, val title: String, val text: String)
+sealed interface StartReminderTarget {
+    data class Event(val id: String) : StartReminderTarget
+
+    data class Marker(val id: String) : StartReminderTarget
+}
+
+data class StartReminderNotification(val key: String, val target: StartReminderTarget, val title: String, val text: String)
 
 data class OngoingEventNotification(
     val key: String,
@@ -44,7 +51,7 @@ data class OngoingEventNotification(
 )
 
 interface EventNotifier {
-    fun showStartReminder(notification: EventNotification)
+    fun showStartReminder(notification: StartReminderNotification)
 
     fun replaceOngoingEvents(notifications: List<OngoingEventNotification>)
 
@@ -74,13 +81,19 @@ class EventNotifications(
         val showsOngoing = settings.showsOngoingEvent
         val timeOfDayForDayOnlyStarts = settings.timeOfDayDayOnlyEventsBecomeOngoing
         val events = store.observeList(EventListQuery(from = now - OPEN_ENDED_ONGOING_LIMIT)).first().filterNot { it.cameFromPhoneCalendar() }
+        val markers = store.observeMarkers().first()
         val languages = settings.preferredLanguages
         val formatting = EventFormatting(settings.timeZone, now.toLocalDateTime(settings.timeZone).date)
         val shownUntil = storage.read(START_REMINDERS_SHOWN_UNTIL_KEY)?.let(Instant::parseOrNull) ?: now
 
         for (event in events) {
             for (reminder in event.data?.startRemindersDue(shownUntil, now, reminders).orEmpty()) {
-                event.notification(reminder.occurrence, languages, formatting.startReminderText(reminder))?.let(notifier::showStartReminder)
+                event.notification(reminder.start, languages, formatting.startReminderText(reminder))?.let(notifier::showStartReminder)
+            }
+        }
+        for (marker in markers) {
+            for (reminder in marker.startRemindersDue(shownUntil, now, reminders)) {
+                notifier.showStartReminder(marker.notification(formatting.startReminderText(reminder)))
             }
         }
         storage.write(START_REMINDERS_SHOWN_UNTIL_KEY, now.toString())
@@ -92,21 +105,28 @@ class EventNotifications(
         }
         notifier.replaceOngoingEvents(ongoing)
 
-        val nextReminder = events.mapNotNull { it.data?.startRemindersAfter(now, reminders)?.firstOrNull()?.remindAt }.minOrNull()
+        val nextEventReminder = events.mapNotNull { it.data?.startRemindersAfter(now, reminders)?.firstOrNull()?.remindAt }
+        val nextMarkerReminder = markers.mapNotNull { it.startRemindersAfter(now, reminders).firstOrNull()?.remindAt }
+        val nextReminder = (nextEventReminder + nextMarkerReminder).minOrNull()
         val nextOngoingChange = if (showsOngoing) events.mapNotNull { it.data?.nextOngoingChangeAfter(now, timeOfDayForDayOnlyStarts) }.minOrNull() else null
         val nextProgressRefresh = if (ongoing.any { it.endsAt != null }) now + ONGOING_PROGRESS_REFRESH_INTERVAL else null
         notifier.updateAgainAt(listOfNotNull(nextReminder, nextOngoingChange, nextProgressRefresh).minOrNull())
     }
 }
 
-private fun ResolvedEvent.key(occurrence: Occurrence) = "$id ${occurrence.start}"
+private fun ResolvedEvent.key(occurrence: Occurrence) = key(occurrence.start)
 
-private fun ResolvedEvent.notification(occurrence: Occurrence, languages: List<String>, timeText: String?): EventNotification? {
+private fun ResolvedEvent.key(start: PartialDate?) = "$id $start"
+
+private fun ResolvedEvent.notification(start: PartialDate, languages: List<String>, timeText: String?): StartReminderNotification? {
     val id = id ?: return null
     val event = data ?: return null
     val text = listOfNotNull(timeText, event.venueLine(languages)).joinToString(" · ")
-    return EventNotification(key(occurrence), id, event.translatedName(languages) ?: UNTITLED_EVENT, text)
+    return StartReminderNotification(key(start), StartReminderTarget.Event(id), event.translatedName(languages) ?: UNTITLED_EVENT, text)
 }
+
+private fun CalendarMarker.notification(timeText: String?) =
+    StartReminderNotification("marker $id $at", StartReminderTarget.Marker(id), label, timeText.orEmpty())
 
 private fun ResolvedEvent.ongoingNotification(
     occurrence: Occurrence,
@@ -128,8 +148,8 @@ private fun ResolvedEvent.ongoingNotification(
     )
 }
 
-private fun EventFormatting.startReminderText(reminder: StartReminder): String? {
-    val start = reminder.occurrence.start ?: return null
+private fun EventFormatting.startReminderText(reminder: StartReminder): String {
+    val start = reminder.start
     return listOfNotNull(formatShortDay(start), (start as? PartialDate.Time)?.let(::formatTime)).joinToString(" · ")
 }
 

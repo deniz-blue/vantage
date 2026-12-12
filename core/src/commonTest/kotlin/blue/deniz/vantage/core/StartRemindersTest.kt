@@ -57,7 +57,7 @@ class StartRemindersTest {
         val later = Occurrence(start = PartialDate.Time(2026, 11, 28, 18, 0, VILNIUS))
         val sooner = Occurrence(start = PartialDate.Time(2026, 11, 25, 18, 0, VILNIUS))
         val reminders = eventOn(later, sooner).startRemindersAfter(now, settings)
-        assertEquals(listOf(sooner, sooner, sooner, later, later, later), reminders.map { it.occurrence })
+        assertEquals(listOf(sooner, sooner, sooner, later, later, later).map { it.start }, reminders.map { it.start })
         assertEquals(reminders.sortedBy { it.remindAt }, reminders)
     }
 

@@ -28,7 +28,7 @@ class AndroidEventNotifier(private val context: Context) : EventNotifier {
     private val notifications get() = context.getSystemService(NotificationManager::class.java)
     private val alarms get() = context.getSystemService(AlarmManager::class.java)
 
-    override fun showStartReminder(notification: EventNotification) {
+    override fun showStartReminder(notification: StartReminderNotification) {
         notifications.createNotificationChannel(NotificationChannel(START_REMINDERS_CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH))
         notifications.notify(notification.key, START_REMINDER_NOTIFICATION_ID, build(notification, START_REMINDERS_CHANNEL).setAutoCancel(true).build())
     }
@@ -66,14 +66,14 @@ class AndroidEventNotifier(private val context: Context) : EventNotifier {
         }
     }
 
-    private fun build(notification: EventNotification, channel: String): Notification.Builder =
-        builder(channel, notification.key, notification.eventId)
+    private fun build(notification: StartReminderNotification, channel: String): Notification.Builder =
+        builder(channel, notification.key, notification.target)
             .setContentTitle(notification.title)
             .setContentText(notification.text.ifEmpty { null })
 
     private fun buildOngoing(notification: OngoingEventNotification, now: Instant): Notification {
         val end = endOngoingEvent(notification.key)
-        val builder = builder(ONGOING_EVENTS_CHANNEL, notification.key, notification.eventId)
+        val builder = builder(ONGOING_EVENTS_CHANNEL, notification.key, StartReminderTarget.Event(notification.eventId))
             .setContentTitle(ONGOING_EVENT_TITLE)
             .setContentText(notification.name)
             .setSubText(notification.detail.ifEmpty { null })
@@ -99,9 +99,12 @@ class AndroidEventNotifier(private val context: Context) : EventNotifier {
         return builder.build()
     }
 
-    private fun builder(channel: String, key: String, eventId: String): Notification.Builder {
-        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
-            .putExtra(EVENT_ID_EXTRA, eventId)
+    private fun builder(channel: String, key: String, target: StartReminderTarget): Notification.Builder {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
+        val open = when (target) {
+            is StartReminderTarget.Event -> launch.putExtra(EVENT_ID_EXTRA, target.id)
+            is StartReminderTarget.Marker -> launch.putExtra(MARKER_ID_EXTRA, target.id)
+        }
         val tap = PendingIntent.getActivity(
             context,
             key.hashCode(),
