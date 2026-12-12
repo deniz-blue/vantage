@@ -41,6 +41,7 @@ import blue.deniz.vantage.app.ui.rememberRefreshedVenueMap
 import blue.deniz.vantage.ui.BottomSheet
 import blue.deniz.vantage.ui.ControlHeight
 import blue.deniz.vantage.ui.DISABLED_ALPHA
+import blue.deniz.vantage.app.ui.contentLayoutDirection
 import blue.deniz.vantage.ui.Icon
 import blue.deniz.vantage.ui.IconOverLabelButton
 import blue.deniz.vantage.ui.IconSize
@@ -82,6 +83,7 @@ internal fun VenueCard(state: AppState, venue: Venue, viewedEventId: String?) {
         leading = { DetailTile { Icon(AppIcons.MapPin, tint = MaterialTheme.colorScheme.onSurfaceVariant) } },
         supporting = addressLine.takeIf { name != null },
         onClick = { showingDetails = true },
+        layoutDirection = (name ?: addressLine).orEmpty().contentLayoutDirection(),
     )
     BottomSheet(visible = showingDetails, onDismiss = { showingDetails = false }) {
         VenueDetails(

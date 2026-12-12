@@ -96,6 +96,7 @@ import blue.deniz.vantage.core.EventListing
 import blue.deniz.vantage.core.EventListingStatus
 import blue.deniz.vantage.core.EventOrder
 import blue.deniz.vantage.core.EventQuery
+import directory.evnt.Occurrence
 import directory.evnt.PartialDate
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
@@ -131,14 +132,9 @@ private sealed interface CalendarBarItem {
     data class Marker(val marker: CalendarMarker) : CalendarBarItem
 }
 
-private fun EventFormatting.localDaysOf(start: PartialDate, end: PartialDate?): List<LocalDate> {
-    fun localDate(date: PartialDate): LocalDate? = when (date) {
-        is PartialDate.Time -> localDateOf(date)
-        is PartialDate.Day -> date.toLocalDate()
-        else -> null
-    }
-    val first = localDate(start) ?: return emptyList()
-    val last = end?.let { localDate(it) }?.takeIf { it >= first } ?: first
+private fun EventFormatting.localDaysOf(occurrence: Occurrence): List<LocalDate> {
+    val first = occurrence.start?.let(::localDateOrNull) ?: return emptyList()
+    val last = lastDayOf(occurrence)?.takeIf { it >= first } ?: first
     return generateSequence(first) { it.plus(DatePeriod(days = 1)) }
         .takeWhile { it <= last }
         .take(MAX_DAYS_PER_OCCURRENCE)
@@ -148,7 +144,7 @@ private fun EventFormatting.localDaysOf(start: PartialDate, end: PartialDate?): 
 private fun EventFormatting.occurrenceSpans(events: List<ResolvedEvent>): List<DaySpan<CalendarBarItem>> =
     events.flatMap { event ->
         event.data?.occurrences.orEmpty().mapNotNull { occurrence ->
-            val days = occurrence.start?.let { localDaysOf(it, occurrence.end) }.orEmpty()
+            val days = localDaysOf(occurrence)
             val cancelled = event.data?.isCancelledOn(occurrence) == true
             if (days.isEmpty()) null else DaySpan<CalendarBarItem>(CalendarBarItem.Event(event, cancelled), days.first(), days.last())
         }.distinct()
@@ -168,7 +164,7 @@ private fun EventFormatting.eventsByDay(events: List<ResolvedEvent>): Map<LocalD
     val days = mutableMapOf<LocalDate, MutableList<ResolvedEvent>>()
     for (event in events) {
         val eventDays = event.data?.occurrences.orEmpty()
-            .flatMap { occurrence -> occurrence.start?.let { localDaysOf(it, occurrence.end) }.orEmpty() }
+            .flatMap { occurrence -> localDaysOf(occurrence) }
             .toSet()
         for (day in eventDays) days.getOrPut(day) { mutableListOf() } += event
     }

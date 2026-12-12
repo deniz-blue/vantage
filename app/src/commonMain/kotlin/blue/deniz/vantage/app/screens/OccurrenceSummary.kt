@@ -23,7 +23,7 @@ internal fun OccurrenceSummary(state: AppState, eventTitle: String, occurrence: 
     val start = occurrence.start
     val end = occurrence.end
     val firstDay = start?.let(formatting::localDateOrNull)
-    val lastDay = end?.let(formatting::localDateOrNull)?.takeIf { firstDay != null && it > firstDay }
+    val lastDay = formatting.lastDayOf(occurrence)?.takeIf { firstDay != null && it > firstDay }
     val now by produceState(state.clock.now(), state.clock) {
         while (true) {
             delay(1_000 - value.toEpochMilliseconds() % 1_000)

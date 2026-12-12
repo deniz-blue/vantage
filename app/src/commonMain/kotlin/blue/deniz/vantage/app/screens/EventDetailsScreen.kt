@@ -318,7 +318,7 @@ private fun AddToMyEventsButton(state: AppState, event: ResolvedEvent) {
             }
         },
         modifier = Modifier.fillMaxWidth(),
-        primary = true,
+        primary = event.data?.let { it.statusOn(it.nextOrLastOccurrenceAt(state.now)) } != OpenEvnt.Status.Cancelled,
         enabled = !adding,
     )
 }
@@ -340,7 +340,8 @@ private fun EventDetailsLayout(
     val cover = remember(event?.data) { event?.data?.shownSplashMedia() }
     val title = event?.data?.translatedName(state.preferredLanguages) ?: UNTITLED_EVENT.takeIf { event != null }
     val next = remember(event?.data, state.now) { event?.data?.nextOrLastOccurrenceAt(state.now) }
-    val whenNext = next?.let { formatting.relativeWhen(it, event?.data?.statusOn(it), state.now) }
+    val nextStatus = next?.let { event?.data?.statusOn(it) }
+    val whenNext = next?.let { formatting.relativeWhen(it, nextStatus, state.now) }
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     var titleRowHeight by remember { mutableIntStateOf(0) }
@@ -392,6 +393,7 @@ private fun EventDetailsLayout(
             EventPageHeader(
                 title = title,
                 whenNext = whenNext,
+                whenNextIsCancelled = nextStatus == OpenEvnt.Status.Cancelled,
                 cover = cover,
                 coverHeight = shownCoverHeight + pullStretch,
                 refreshPullFraction = if (onRefresh != null) pull.distanceFraction else 0f,
@@ -434,6 +436,7 @@ private fun EventDetailsLayout(
 private fun EventPageHeader(
     title: String?,
     whenNext: String?,
+    whenNextIsCancelled: Boolean,
     cover: Media?,
     coverHeight: Dp,
     refreshPullFraction: Float,
@@ -489,11 +492,12 @@ private fun EventPageHeader(
                     Column(Modifier.weight(1f)) {
                         Text(
                             title.orEmpty(),
+                            Modifier.fillMaxWidth(),
                             color = contentColor,
                             fontWeight = FontWeight.Bold,
                             style = if (title.orEmpty().length > LONG_HEADER_TITLE_LENGTH) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                         )
-                        whenNext?.let { Text(it, color = if (cover != null) contentColor else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
+                        whenNext?.let { Text(it, Modifier.fillMaxWidth(), color = if (whenNextIsCancelled) MaterialTheme.colorScheme.error else if (cover != null) contentColor else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
                     }
                     actions()
                 }
@@ -526,7 +530,7 @@ private fun EventPageBody(
     val occurrences = remember(data) { data?.occurrences.orEmpty().sortedByStart() }
     val next = remember(data, now) { data?.nextOrLastOccurrenceAt(now) }
     Column(modifier.padding(top = Spacing.sm)) {
-        EventHeadline(data?.statusOn(next))
+        EventHeadline(data?.statusOn(next)?.takeIf { it != OpenEvnt.Status.Cancelled })
         Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             tags()
             changes()
@@ -596,7 +600,7 @@ private fun EventHeadline(status: OpenEvnt.Status?) {
 }
 
 private fun EventFormatting.relativeWhen(next: Occurrence, status: OpenEvnt.Status?, now: Instant): String? =
-    listOfNotNull(
+    if (status == OpenEvnt.Status.Cancelled) "Cancelled" else listOfNotNull(
         next.start?.let(::localDateOrNull)?.let(::relativeDay),
         formatStartingSoon(next, now, status),
     ).joinToString(" · ").ifEmpty { null }

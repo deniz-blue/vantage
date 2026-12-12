@@ -33,7 +33,9 @@ import directory.evnt.Occurrence
 import directory.evnt.PartialDate
 import directory.evnt.OpenEvnt
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import blue.deniz.vantage.ui.DISABLED_ALPHA
 import blue.deniz.vantage.ui.IconSize
 import blue.deniz.vantage.ui.Radius
 import blue.deniz.vantage.ui.Spacing
@@ -47,7 +49,7 @@ private val DETAIL_TILE_SIZE = 48.dp
 internal fun OccurrenceRows(state: AppState, eventTitle: String, eventData: OpenEvnt?, occurrences: List<Occurrence>, marks: CalendarMarks) {
     var shownIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     for ((index, occurrence) in occurrences.withIndex()) {
-        OccurrenceCard(occurrence, state.formatting) {
+        OccurrenceCard(occurrence, state.formatting, eventCancelled = eventData?.status == OpenEvnt.Status.Cancelled) {
             if (eventData != null && occurrence.activities.orEmpty().isNotEmpty()) state.navigator.open(Route.EventOccurrence(eventData, occurrence))
             else shownIndex = index
         }
@@ -61,15 +63,16 @@ internal fun OccurrenceRows(state: AppState, eventTitle: String, eventData: Open
 }
 
 @Composable
-private fun OccurrenceCard(occurrence: Occurrence, formatting: EventFormatting, onOpen: () -> Unit) {
+private fun OccurrenceCard(occurrence: Occurrence, formatting: EventFormatting, eventCancelled: Boolean, onOpen: () -> Unit) {
     val text = formatting.occurrenceText(occurrence)
     val time = formatting.occurrenceTimeText(occurrence, showsStatedTime = false)
     val cancelled = occurrence.isCancelled
     val activityCount = occurrence.activities.orEmpty().size
-    val decoration = TextDecoration.LineThrough.takeIf { cancelled }
+    val decoration = TextDecoration.LineThrough.takeIf { cancelled || eventCancelled }
     val supporting = if (time == null) text.supporting else (occurrence.start as? PartialDate.Time)?.let(formatting::statedTimeText)
     ListRow(
         text.headline,
+        Modifier.alpha(if (eventCancelled && !cancelled) DISABLED_ALPHA else 1f),
         leading = { DateTile(occurrence.start?.let(formatting::localDateOrNull)) },
         supporting = supporting,
         enabled = !cancelled || activityCount > 0,

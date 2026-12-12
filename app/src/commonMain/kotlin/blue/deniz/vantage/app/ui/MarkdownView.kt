@@ -23,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -98,6 +100,17 @@ private fun MarkdownBlocks(blocks: List<MarkdownBlock>, links: MarkdownLinkActio
 
 @Composable
 private fun MarkdownBlockView(block: MarkdownBlock, links: MarkdownLinkActions, color: Color) {
+    when (block) {
+        is MarkdownBlock.Quote, is MarkdownBlock.BulletList, is MarkdownBlock.NumberedList ->
+            CompositionLocalProvider(LocalLayoutDirection provides block.contentLayoutDirection()) {
+                MarkdownBlockContent(block, links, color)
+            }
+        else -> MarkdownBlockContent(block, links, color)
+    }
+}
+
+@Composable
+private fun MarkdownBlockContent(block: MarkdownBlock, links: MarkdownLinkActions, color: Color) {
     val typography = MaterialTheme.typography
     when (block) {
         is MarkdownBlock.Paragraph -> SpansText(block.spans, links, typography.bodyLarge, color)
@@ -285,7 +298,7 @@ private fun SpansText(spans: List<MarkdownSpan>, links: MarkdownLinkActions, sty
             }
         }
     } else Modifier
-    MaterialText(text, modifier.then(longPress), color = color, style = style, inlineContent = emoji, onTextLayout = { layout = it })
+    MaterialText(text, modifier.fillMaxWidth().then(longPress), color = color, style = style, inlineContent = emoji, onTextLayout = { layout = it })
 }
 
 private suspend fun PointerInputScope.detectLinkLongPress(

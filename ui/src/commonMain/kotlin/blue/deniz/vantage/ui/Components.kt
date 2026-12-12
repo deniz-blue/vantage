@@ -40,6 +40,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
@@ -305,6 +307,29 @@ fun ListRow(
     trailing: (@Composable () -> Unit)? = null,
     underHeadline: (@Composable () -> Unit)? = null,
     headlineDecoration: TextDecoration? = null,
+    layoutDirection: LayoutDirection? = null,
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides (layoutDirection ?: LocalLayoutDirection.current)) {
+        ListRowContent(headline, modifier, icon, alignWithIcons, supporting, color, enabled, onClick, onLongClick, elevation, leading, trailing, underHeadline, headlineDecoration)
+    }
+}
+
+@Composable
+private fun ListRowContent(
+    headline: String,
+    modifier: Modifier,
+    icon: ImageVector?,
+    alignWithIcons: Boolean,
+    supporting: String?,
+    color: Color,
+    enabled: Boolean,
+    onClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)?,
+    elevation: Dp,
+    leading: (@Composable () -> Unit)?,
+    trailing: (@Composable () -> Unit)?,
+    underHeadline: (@Composable () -> Unit)?,
+    headlineDecoration: TextDecoration?,
 ) {
     val inSection = LocalListSection.current != null
     val clickable = onClick != null || onLongClick != null
@@ -347,10 +372,10 @@ fun ListRow(
             Spacer(Modifier.width(ListRowIconGap))
         }
         Column(Modifier.weight(1f)) {
-            Text(headline, color = color, maxLines = 2, style = MaterialTheme.typography.bodyLarge.copy(textDecoration = headlineDecoration))
+            Text(headline, Modifier.fillMaxWidth(), color = color, style = MaterialTheme.typography.bodyLarge.copy(textDecoration = headlineDecoration))
             underHeadline?.invoke()
             supporting?.let {
-                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, style = MaterialTheme.typography.bodySmall)
+                Text(it, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
         if (trailing != null) {

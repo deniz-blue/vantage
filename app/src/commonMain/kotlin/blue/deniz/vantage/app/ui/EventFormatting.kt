@@ -1,5 +1,6 @@
 package blue.deniz.vantage.app.ui
 
+import blue.deniz.vantage.core.lastDayIn
 import blue.deniz.vantage.core.statedTimeZoneIfOffsetDiffers
 import blue.deniz.vantage.core.timeRange
 import blue.deniz.vantage.core.timeZoneShortLabel
@@ -102,6 +103,8 @@ class EventFormatting(val timeZone: TimeZone, val today: LocalDate) {
         else -> null
     }
 
+    fun lastDayOf(occurrence: Occurrence): LocalDate? = occurrence.lastDayIn(timeZone)
+
     private fun nearDayName(date: LocalDate): String? = when (today.daysUntil(date)) {
         0 -> "Today"
         1 -> "Tomorrow"
@@ -143,7 +146,7 @@ class EventFormatting(val timeZone: TimeZone, val today: LocalDate) {
         val end = occurrence.end ?: return null
         if (start is PartialDate.Time && end is PartialDate.Time && end.startInstant - start.startInstant < 1.days) return null
         val first = localDateOrNull(start) ?: return null
-        val last = localDateOrNull(end) ?: return null
+        val last = lastDayOf(occurrence) ?: return null
         return untilText(first, last)
     }
 
@@ -166,7 +169,7 @@ class EventFormatting(val timeZone: TimeZone, val today: LocalDate) {
         val start = occurrence.start ?: return DateBlockText(null, "?", null)
         if (start is PartialDate.Month) return DateBlockText(null, MonthNames.ENGLISH_ABBREVIATED.names[start.month - 1], start.year.toString())
         val day = localDateOrNull(start) ?: return DateBlockText(null, formatDate(start), null)
-        val lastDay = occurrence.end?.let(::localDateOrNull)?.takeIf { it > day }
+        val lastDay = lastDayOf(occurrence)?.takeIf { it > day }
         val until = lastDay?.let { if (it.month == day.month && it.year == day.year) "– ${it.day}" else "– ${it.day} ${MonthNames.ENGLISH_ABBREVIATED.names[it.month.ordinal]}" }
         val otherYear = day.year.takeIf { it != today.year }?.toString()
         return DateBlockText(MonthNames.ENGLISH_ABBREVIATED.names[day.month.ordinal], day.day.toString(), until ?: otherYear)
@@ -229,9 +232,9 @@ class EventFormatting(val timeZone: TimeZone, val today: LocalDate) {
         val end = occurrence.end
         val slot = withStatedTime(formatTimeSlot(TimeSlot(start as? PartialDate.Time, end as? PartialDate.Time)), start).ifEmpty { null }
         val startDay = localDateOrNull(start)
-        val endDay = end?.let(::localDateOrNull)
+        val endDay = lastDayOf(occurrence)
         if (end != null && (startDay == null || endDay == null || startDay != endDay)) {
-            return OccurrenceText("${formatDate(start)} – ${formatDate(end)}", slot)
+            return OccurrenceText("${formatDate(start)} – ${endDay?.let(::formatDay) ?: formatDate(end)}", slot)
         }
         return OccurrenceText(formatLongDate(start), slot)
     }
