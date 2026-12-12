@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
@@ -20,18 +21,12 @@
         android:label="add, change and remove your Vantage events"
         android:protectionLevel="dangerous" />
 
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="geo" />
-        </intent>
-    </queries>
-
     <application
         android:name=".VantageApplication"
         android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
-        android:theme="@style/Theme.Vantage">
+        android:theme="@style/Theme.Vantage"
+        android:enableOnBackInvokedCallback="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -79,6 +74,9 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name="blue.deniz.vantage.app.EndOngoingEventReceiver"
+            android:exported="false" />
         <provider
             android:name="blue.deniz.vantage.app.EventsProvider"
             android:authorities="${applicationId}.v1.events"

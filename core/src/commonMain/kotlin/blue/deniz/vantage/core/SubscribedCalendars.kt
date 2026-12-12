@@ -5,11 +5,6 @@ import directory.evnt.convert.ConvertOptions
 import directory.evnt.convert.ICalendar
 import io.ktor.client.HttpClient
 import io.ktor.client.statement.bodyAsText
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -24,6 +19,14 @@ sealed interface SubscribedCalendar {
     @Serializable
     @SerialName("device")
     data class OnDevice(val calendarId: Long) : SubscribedCalendar
+
+    @Serializable
+    @SerialName("store")
+    data class Store(val url: String) : SubscribedCalendar {
+        companion object {
+            fun of(address: String) = Store(SmallsyncAccess(address).normalizedStoreUrl)
+        }
+    }
 
     companion object {
         fun linkFromAddress(address: String): Link? {
@@ -47,34 +50,38 @@ interface DeviceCalendars {
     suspend fun read(calendarId: Long, from: Instant, until: Instant, options: ConvertOptions): List<CalendarEntry>
 }
 
+sealed interface CalendarLinkAnswer {
+    data class ICalendar(val contents: CalendarContents) : CalendarLinkAnswer
+
+    data object OpenEvntIndex : CalendarLinkAnswer
+
+    data object SmallsyncStore : CalendarLinkAnswer
+}
+
 class CalendarLinkReader(private val client: HttpClient) {
-    suspend fun read(link: SubscribedCalendar.Link, within: ClosedRange<LocalDate>, options: ConvertOptions): CalendarContents {
+    suspend fun read(link: SubscribedCalendar.Link, within: ClosedRange<LocalDate>, options: ConvertOptions): CalendarLinkAnswer {
         val text = client.getOk(link.url).bodyAsText()
         return when {
-            ICalendar.looksLikeICalendar(text) -> CalendarContents(
-                ICalendar.calendarName(text),
-                ICalendar.readEntries(text, within, options).map { CalendarEntry(it.uid, it.event) },
+            ICalendar.looksLikeICalendar(text) -> CalendarLinkAnswer.ICalendar(
+                CalendarContents(
+                    ICalendar.calendarName(text),
+                    ICalendar.readEntries(text, within, options).map { CalendarEntry(it.uid, it.event) },
+                ),
             )
-            text.trimStart().startsWith("{") -> CalendarContents(null, readOpenEvntIndex(parseOpenEvntIndexPage(link.url, text)))
-            else -> failure(EventError.Kind.UnknownFormat, "${link.url} is not an iCalendar file or an Open Evnt index")
+            text.trimStart().startsWith("{") -> jsonAnswerOf(link, text)
+            else -> unknownFormat(link)
         }
     }
 
-    private suspend fun readOpenEvntIndex(first: OpenEvntIndexPage): List<CalendarEntry> = coroutineScope {
-        val items = first.items.toMutableList()
-        val visited = mutableSetOf<String>()
-        var next = first.next
-        while (next != null && visited.add(next) && visited.size < INDEX_PAGES_TO_READ && items.size < INDEX_ITEMS_TO_RESOLVE) {
-            val page = parseOpenEvntIndexPage(next, client.getOk(next).bodyAsText())
-            items += page.items
-            next = page.next
+    private fun unknownFormat(link: SubscribedCalendar.Link): Nothing =
+        failure(EventError.Kind.UnknownFormat, "${link.url} is not an iCalendar file or a smallsync store")
+
+    private fun jsonAnswerOf(link: SubscribedCalendar.Link, text: String): CalendarLinkAnswer {
+        val body = parseJsonObject(text, link.url)
+        return when {
+            body["\$type"].stringOrNull() == SMALLSYNC_TYPE -> CalendarLinkAnswer.SmallsyncStore
+            "version" in body && "items" in body -> CalendarLinkAnswer.OpenEvntIndex
+            else -> unknownFormat(link)
         }
-        val fetching = Semaphore(INDEX_EVENTS_RESOLVED_AT_ONCE)
-        items.distinctBy { it.url }.take(INDEX_ITEMS_TO_RESOLVE).map { item ->
-            async {
-                val event = fetching.withPermit { OpenEvnt.parse(client.getOk(item.url).bodyAsText()) }
-                CalendarEntry(event.id, event)
-            }
-        }.awaitAll()
     }
 }

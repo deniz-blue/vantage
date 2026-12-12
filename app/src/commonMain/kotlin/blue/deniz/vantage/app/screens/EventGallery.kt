@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -187,11 +188,14 @@ internal fun EventGalleryViewer(
         }
         val showControls = controlsShown && dismissFraction == 0f
         AnimatedVisibility(showControls, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
-            ViewerTopBar(
-                position = if (images.size > 1) "${pager.currentPage + 1} / ${images.size}" else null,
-                onClose = onClose,
-                onMore = { images.getOrNull(pager.currentPage)?.sources?.firstOrNull()?.url?.let(onOpenImageActions) },
-            )
+            ViewerTopBar(if (images.size > 1) "${pager.currentPage + 1} / ${images.size}" else null, onClose = onClose) {
+                IconButton(
+                    AppIcons.DotsVertical,
+                    "More",
+                    onClick = { images.getOrNull(pager.currentPage)?.sources?.firstOrNull()?.url?.let(onOpenImageActions) },
+                    tint = Color.White,
+                )
+            }
         }
         if (runsInBrowser) {
             AnimatedVisibility(showControls && pager.currentPage > 0, Modifier.align(Alignment.CenterStart), enter = fadeIn(), exit = fadeOut()) {
@@ -260,9 +264,9 @@ private fun ViewedImagePage(
 }
 
 @Composable
-private fun ViewerTopBar(position: String?, onClose: () -> Unit, onMore: () -> Unit) {
+internal fun ViewerTopBar(title: String?, onClose: () -> Unit, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(VIEWER_SCRIM, Color.Transparent)))
             .statusBarsPadding()
@@ -271,12 +275,12 @@ private fun ViewerTopBar(position: String?, onClose: () -> Unit, onMore: () -> U
     ) {
         IconButton(AppIcons.ArrowLeft, "Close", onClick = onClose, tint = Color.White)
         Text(
-            position.orEmpty(),
+            title.orEmpty(),
             Modifier.weight(1f).padding(start = Spacing.xs),
             color = Color.White,
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
         )
-        IconButton(AppIcons.DotsVertical, "More", onClick = onMore, tint = Color.White)
+        actions()
     }
 }
 

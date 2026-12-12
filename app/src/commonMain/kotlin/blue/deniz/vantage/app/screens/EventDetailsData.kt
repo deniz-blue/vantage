@@ -73,6 +73,7 @@ private fun sourceLabelOf(source: EventSource) = when (source) {
     is EventSource.Calendar -> when (source.calendar) {
         is SubscribedCalendar.OnDevice -> "Calendar on This Phone"
         is SubscribedCalendar.Link -> "Calendar Link"
+        is SubscribedCalendar.Store -> "Followed Store"
     }
 }
 

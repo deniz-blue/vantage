@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import blue.deniz.vantage.core.MapPlace
 import blue.deniz.vantage.core.EventsLink
 import kotlinx.serialization.json.Json
 import org.jetbrains.skia.ColorAlphaType
@@ -96,7 +97,7 @@ object BrowserLocalStorage : KeyValueStorage {
 actual fun wallpaperColorScheme(dark: Boolean): ColorScheme? = null
 
 @Composable
-actual fun rememberMapApps(): List<MapApp> = emptyList()
+actual fun rememberSystemMapOpener(): ((MapPlace) -> Unit)? = null
 
 actual fun imageBitmapFromArgb(pixels: IntArray, width: Int, height: Int): ImageBitmap {
     val bytes = ByteArray(pixels.size * 4)

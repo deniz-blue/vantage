@@ -66,6 +66,7 @@ import blue.deniz.vantage.ui.Button
 import blue.deniz.vantage.ui.ToggleSwitch
 import blue.deniz.vantage.ui.ContentMaxWidth
 import blue.deniz.vantage.app.ui.EventCard
+import blue.deniz.vantage.app.ui.MapCredits
 import blue.deniz.vantage.ui.Icon
 import blue.deniz.vantage.ui.IconButton
 import blue.deniz.vantage.ui.IconSize
@@ -172,6 +173,7 @@ fun SetupScreen(state: AppState) {
                     )
                 }
             }
+            MapCredits(Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.md, bottom = Spacing.sm))
         }
     }
 }

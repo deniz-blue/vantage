@@ -18,6 +18,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 const val DEFAULT_CONTENT_LANGUAGE = "en"
+val DEFAULT_TIME_OF_DAY_FOR_DAY_ONLY_STARTS = LocalTime(9, 0)
 private const val CONTENT_LANGUAGE_KEY = "contentLanguage"
 private const val TIME_ZONE_KEY = "timeZone"
 private const val HOME_TILES_KEY = "homeTiles"
@@ -82,6 +83,7 @@ class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: Ti
         private set
     var showsOngoingEvent by mutableStateOf(false)
         private set
+    val timeOfDayDayOnlyEventsBecomeOngoing get() = startReminders.timeOfDayForDayOnlyStarts ?: DEFAULT_TIME_OF_DAY_FOR_DAY_ONLY_STARTS
     var copiesEventsToPhoneCalendar by mutableStateOf(false)
         private set
     val anyNotificationsOn

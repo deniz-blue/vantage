@@ -33,14 +33,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private fun openEvnt(name: String, vararg starts: String) =
     """{"v":"0.2","id":"urn:example:${name.filter(Char::isLetterOrDigit)}","name":{"en":"$name"},"occurrences":[${starts.joinToString(",") { """{"start":"$it"}""" }}]}"""
+
+private fun documentWithId(id: String, name: String) =
+    """{"v":"0.2","id":"$id","name":{"en":"$name"},"occurrences":[{"start":"2026-07-10[Europe/Vilnius]"}]}"""
 
 private fun openEvntAt(name: String, latitude: Double, longitude: Double) =
     """{"v":"0.2","id":"urn:example:$name","name":{"en":"$name"},"venue":{"components":[{"${'$'}type":"${Component.Coordinates.TYPE_ID}","latitude":$latitude,"longitude":$longitude}]}}"""
@@ -65,7 +70,10 @@ class EventStoreTest {
     private val store = EventStore(database, EventResolver(EventFetcher(client), clock = FixedClock), FolioClient(client), clock = FixedClock)
 
     @AfterTest
-    fun close() = database.close()
+    fun close() {
+        database.close()
+        FixedClock.now = Instant.parse("2026-10-21T00:00:00Z")
+    }
 
     private suspend fun local(name: String, vararg starts: String) =
         store.add(EventResolver(EventFetcher(client)).parse(ResolvedEvent(source = EventSource.Local(), format = EventFormat.OpenEvnt, raw = openEvnt(name, *starts))))
@@ -531,5 +539,97 @@ class EventStoreTest {
         store.unhideCalendarEvent(source)
         store.syncCalendar(calendar, entries)
         assertEquals(1, store.countEventsOf(calendar))
+    }
+
+    private suspend fun addedFrom(url: String, document: String): String {
+        FixedClock.now += 1.seconds
+        return store.add(EventResolver(EventFetcher(client)).parse(ResolvedEvent(source = EventSource.Http(url), format = EventFormat.OpenEvnt, raw = document)))
+    }
+
+    @Test
+    fun theSameUrlIsTheSameEvent() = runTest {
+        val url = "https://example.com/picnic.evnt.json"
+        val first = addedFrom(url, documentWithId(url, "Picnic"))
+        val second = addedFrom(url, documentWithId(url, "Picnic Again"))
+        assertEquals(first, second)
+        assertEquals(listOf("Picnic"), names(EventListQuery()))
+    }
+
+    @Test
+    fun aDocumentIdOnTheSameSiteIsTheSameEventWhateverItsUrl() = runTest {
+        val id = "https://example.com/events/1"
+        val first = addedFrom("https://example.com/events/1.evnt.json", documentWithId(id, "Picnic"))
+        val second = addedFrom("https://example.com/events/1?from=feed", documentWithId(id, "Picnic"))
+        assertEquals(first, second)
+        assertEquals(listOf("Picnic"), names(EventListQuery()))
+
+        pages["https://example.com/events/1?from=mail"] = documentWithId(id, "Picnic")
+        assertEquals(first, assertIs<LinkPreview.AlreadyStored>(store.previewLink("https://example.com/events/1?from=mail")).id)
+    }
+
+    @Test
+    fun aDocumentIdOnAnotherSiteDoesNotMakeTwoEventsOne() = runTest {
+        val id = "https://example.com/events/1"
+        val first = addedFrom("https://example.com/events/1.evnt.json", documentWithId(id, "Picnic"))
+        val copy = addedFrom("https://mirror.example/events/1.evnt.json", documentWithId(id, "Picnic"))
+        assertNotEquals(first, copy)
+        assertEquals(listOf("Picnic", "Picnic"), names(EventListQuery()))
+    }
+
+    @Test
+    fun aDocumentIdThatIsNotAUrlDoesNotJoinEvents() = runTest {
+        val first = addedFrom("https://example.com/a.evnt.json", documentWithId("urn:example:picnic", "Picnic"))
+        val second = addedFrom("https://example.com/b.evnt.json", documentWithId("urn:example:picnic", "Picnic"))
+        assertNotEquals(first, second)
+    }
+
+    @Test
+    fun aFollowedStoreEventLosesToTheSameEventAddedByHand() = runTest {
+        val follow = SubscribedCalendar.Store("https://protocal.test/calendars/abc/")
+        val url = "https://example.com/picnic.evnt.json"
+        val document = documentWithId(url, "Picnic")
+        val followed = FollowedEvent(url, EventResolver(EventFetcher(client)).parse(ResolvedEvent(source = EventSource.Http(url), format = EventFormat.OpenEvnt, raw = document)))
+        store.syncFollowedStore(follow, listOf(followed), emptySet())
+        assertEquals(1, store.countEventsOf(follow))
+
+        val own = addedFrom(url, document)
+        assertEquals(0, store.countEventsOf(follow))
+        assertEquals(EventSource.Http(url), store.find(own)?.source)
+
+        store.syncFollowedStore(follow, listOf(followed), emptySet())
+        assertEquals(0, store.countEventsOf(follow))
+        assertEquals(listOf("Picnic"), names(EventListQuery()))
+    }
+
+    @Test
+    fun followedIndexEventsBecomeOrdinaryEvents() = runTest {
+        val index = SubscribedCalendar.Link("https://example.com/index.json")
+        val linked = "https://example.com/linked.evnt.json"
+        val mine = "https://example.com/mine.evnt.json"
+        fun entry(uid: String, name: String) = CalendarEntry(uid, OpenEvnt.parse(Json.parseToJsonElement(documentWithId(uid, name))))
+        val own = addedFrom(mine, documentWithId(mine, "Mine"))
+        val ownTag = store.addTag("Own")
+        store.tagEvent(own, ownTag)
+        FixedClock.now += 1.days
+        store.syncCalendar(index, listOf(entry(linked, "Linked"), entry(mine, "Mine Followed"), entry("urn:example:loose", "Loose"), entry("urn:example:hidden", "Hidden")))
+        store.remove(assertNotNull(store.findStoredCopyId(ResolvedEvent(source = EventSource.Calendar(index, "urn:example:hidden")))))
+        val linkedCopy = assertNotNull(store.findStoredCopyId(ResolvedEvent(source = EventSource.Calendar(index, linked))))
+        val followedTag = store.addTag("Followed")
+        store.tagEvent(linkedCopy, followedTag)
+        store.tagEvent(assertNotNull(store.findStoredCopyId(ResolvedEvent(source = EventSource.Calendar(index, mine)))), followedTag)
+        assertEquals(3, store.countEventsOf(index))
+
+        store.keepFollowedEventsAsOwn(index)
+
+        assertEquals(0, store.countEventsOf(index))
+        assertEquals(emptyList(), store.observeHiddenCalendarEvents().first())
+        assertEquals(listOf("Linked", "Loose", "Mine"), names(EventListQuery()).sortedBy { it })
+        assertEquals(linkedCopy, store.findStoredCopyId(ResolvedEvent(source = EventSource.Http(linked))))
+        assertEquals(EventSource.Http(linked), store.find(linkedCopy)?.source)
+        assertEquals(listOf("Followed"), store.observeTagsOf(linkedCopy).first().map { it.name })
+        assertEquals(own, store.findStoredCopyId(ResolvedEvent(source = EventSource.Http(mine))))
+        assertEquals(setOf("Own", "Followed"), store.observeTagsOf(own).first().map { it.name }.toSet())
+        val loose = assertNotNull(store.observeList(EventListQuery()).first().single { it.data?.name?.get("en") == "Loose" })
+        assertEquals(EventSource.Local(), loose.source)
     }
 }

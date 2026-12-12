@@ -44,7 +44,6 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.Dehaze
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EventBusy
 import androidx.compose.material.icons.outlined.EventAvailable
@@ -157,7 +156,6 @@ object AppIcons {
     val Rss = Icons.Outlined.RssFeed
     val ChevronDown = Icons.Outlined.ExpandMore
     val ChevronUp = Icons.Outlined.ExpandLess
-    val Directions = Icons.Outlined.Directions
     val AddLink = Icons.Outlined.AddLink
     val AddPlace = Icons.Outlined.AddLocationAlt
     val AddImage = Icons.Outlined.AddPhotoAlternate

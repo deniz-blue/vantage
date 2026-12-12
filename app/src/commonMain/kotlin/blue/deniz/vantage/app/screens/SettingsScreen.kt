@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import blue.deniz.vantage.app.DEFAULT_TIME_OF_DAY_FOR_DAY_ONLY_STARTS
 import blue.deniz.vantage.app.ui.UNTITLED_EVENT
 
 import blue.deniz.vantage.storage.HiddenCalendarEvent
@@ -72,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.ktor.http.parseUrl
 import androidx.compose.ui.platform.LocalUriHandler
 import blue.deniz.vantage.app.AppState
 import blue.deniz.vantage.app.CalendarSync
@@ -81,6 +83,7 @@ import blue.deniz.vantage.app.contentLanguage
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.app.ThemeAccent
 import blue.deniz.vantage.ui.BottomSheet
+import blue.deniz.vantage.app.ui.MapCredits
 import blue.deniz.vantage.app.ui.accentColor
 import blue.deniz.vantage.app.ui.isWallpaperAccentAvailable
 import blue.deniz.vantage.ui.BottomSheetFrame
@@ -113,6 +116,7 @@ private val APP_LINKS = listOf(
 fun SettingsScreen(state: AppState) {
     val settings = state.settings
     val tagCount = collectAcrossSession("tags", null) { state.store.observeTags() }
+    val followedStoreCount = collectAcrossSession("followed stores", state.store) { state.store.observeFollowedStores() }?.size ?: 0
     val zone = settings.timeZone
 
     SettingsPage("Settings") {
@@ -141,7 +145,7 @@ fun SettingsScreen(state: AppState) {
                 state.navigator.open(Route.PhoneCalendarSettings)
             }
         }
-        SubpageRow("Following", AppIcons.Rss, supporting = calendarCountLabel(settings.subscribedCalendars.count { it is SubscribedCalendar.Link })) {
+        SubpageRow("Following", AppIcons.Rss, supporting = calendarCountLabel(settings.subscribedCalendars.count { it is SubscribedCalendar.Link } + followedStoreCount)) {
             state.navigator.open(Route.FollowingSettings)
         }
         SubpageRow("Tags", AppIcons.Tag, supporting = tagCount?.size?.let(::tagCountLabel)) { state.navigator.open(Route.TagSettings) }
@@ -167,6 +171,7 @@ fun SettingsScreen(state: AppState) {
             SubpageRow("Developer Tools", AppIcons.Code) { state.navigator.open(Route.DeveloperTools) }
             ListRow("Run Setup Again", icon = AppIcons.Refresh, onClick = { state.navigator.open(Route.Setup) })
         }
+        MapCredits(Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.md, top = Spacing.lg))
     }
 }
 
@@ -252,7 +257,6 @@ fun LanguageAndRegionSettingsScreen(state: AppState) {
 }
 
 private val START_REMINDER_LEAD_CHOICES = listOf(1.days, 3.hours, 1.hours, 15.minutes)
-private val DEFAULT_DAY_ONLY_START_REMINDER_TIME = LocalTime(9, 0)
 
 private enum class NotificationSheet { StartReminderLeads, DayOnlyStartReminderTime }
 
@@ -344,7 +348,7 @@ fun NotificationSettingsScreen(state: AppState) {
     }
 
     BottomSheet(visible = openSheet == NotificationSheet.DayOnlyStartReminderTime, onDismiss = { openSheet = null }) {
-        val time = reminders.timeOfDayForDayOnlyStarts ?: DEFAULT_DAY_ONLY_START_REMINDER_TIME
+        val time = reminders.timeOfDayForDayOnlyStarts ?: DEFAULT_TIME_OF_DAY_FOR_DAY_ONLY_STARTS
         TimePickerBody("Events Without a Time", time.hour, time.minute) { hour, minute ->
             openSheet = null
             turnOn { settings.changeDayOnlyStartReminderTime(LocalTime(hour, minute)) }
@@ -522,9 +526,13 @@ fun PhoneCalendarSettingsScreen(state: AppState) {
 fun FollowingSettingsScreen(state: AppState) {
     val sync = state.calendars
     val links = state.settings.subscribedCalendars.filterIsInstance<SubscribedCalendar.Link>()
+    val stores = collectAcrossSession("followed stores", state.store) { state.store.observeFollowedStores() }.orEmpty()
     var linkAddress by rememberSaveable { mutableStateOf("") }
     var showsLinkProblem by rememberSaveable { mutableStateOf(false) }
-    fun newLinkFrom(address: String) = SubscribedCalendar.linkFromAddress(address)?.takeIf { it !in links }
+    fun unfollow(calendar: SubscribedCalendar) {
+        sync.unsubscribe(calendar) { removed -> state.offerUndo("Unfollowed") { sync.restore(removed) } }
+    }
+    fun newLinkFrom(address: String) = SubscribedCalendar.linkFromAddress(address)?.takeIf { it !in links && SubscribedCalendar.Store.of(it.url) !in stores }
     val link = newLinkFrom(linkAddress)
     val linkProblem = when {
         linkAddress.isBlank() -> null
@@ -544,24 +552,29 @@ fun FollowingSettingsScreen(state: AppState) {
     }
 
     SettingsPage("Following", onBack = { state.navigator.goBack() }) {
-        if (links.isNotEmpty()) ListSection {
+        if (links.isNotEmpty() || stores.isNotEmpty()) ListSection {
             for (followed in links) {
                 val name = sync.linkNames[followed]
-                ListRow(
+                FollowedRow(
                     name ?: followed.url,
-                    icon = AppIcons.Link,
+                    AppIcons.Link,
                     supporting = sync.failures[followed] ?: followed.url.takeIf { name != null },
-                    color = if (followed in sync.failures) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    trailing = {
-                        IconButton(AppIcons.Trash, "Unfollow", onClick = {
-                            sync.unsubscribe(followed) { removed -> state.offerUndo("Unfollowed") { sync.restore(removed) } }
-                        })
-                    },
+                    failed = followed in sync.failures,
+                    onUnfollow = { unfollow(followed) },
+                )
+            }
+            for (followed in stores) {
+                FollowedRow(
+                    parseUrl(followed.url)?.host ?: followed.url,
+                    AppIcons.Rss,
+                    supporting = sync.failures[followed],
+                    failed = followed in sync.failures,
+                    onUnfollow = { unfollow(followed) },
                 )
             }
         }
         Column(
-            Modifier.padding(horizontal = Spacing.md).padding(top = if (links.isEmpty()) 0.dp else Spacing.md),
+            Modifier.padding(horizontal = Spacing.md).padding(top = if (links.isEmpty() && stores.isEmpty()) 0.dp else Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             TextInput(
@@ -569,7 +582,7 @@ fun FollowingSettingsScreen(state: AppState) {
                 onValueChange = { linkAddress = it },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = "https://….ics or webcal://…",
-                supportingText = "An iCalendar link, like Google Calendar's \"Secret address in iCal format\", or an Open Evnt index",
+                supportingText = "An iCalendar link, like Google Calendar's \"Secret address in iCal format\", or a smallsync store",
                 problem = linkProblem,
                 showsProblem = showsLinkProblem,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
@@ -577,8 +590,19 @@ fun FollowingSettingsScreen(state: AppState) {
             )
             link?.let { Button("Follow", onClick = ::addLink, primary = true, modifier = Modifier.fillMaxWidth()) }
         }
-        CalendarSyncSection(state, links)
+        CalendarSyncSection(state, links + stores)
     }
+}
+
+@Composable
+private fun FollowedRow(title: String, icon: ImageVector, supporting: String?, failed: Boolean, onUnfollow: () -> Unit) {
+    ListRow(
+        title,
+        icon = icon,
+        supporting = supporting,
+        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        trailing = { IconButton(AppIcons.Trash, "Unfollow", onClick = onUnfollow) },
+    )
 }
 
 @Composable
@@ -684,7 +708,7 @@ fun AboutScreen(state: AppState) {
             }
         }
         Text(
-            "Map data © OpenStreetMap contributors, tiles from OpenFreeMap and OpenMapTiles\nFlags from Twemoji, CC BY 4.0\nLexend by The Lexend Project Authors, SIL OFL 1.1",
+            "Flags from Twemoji, CC BY 4.0\nLexend by The Lexend Project Authors, SIL OFL 1.1",
             Modifier.padding(start = Spacing.md, end = Spacing.md, top = Spacing.md),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,

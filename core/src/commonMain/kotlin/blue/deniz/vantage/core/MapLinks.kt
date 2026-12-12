@@ -38,8 +38,6 @@ object MapLinks {
 
     fun googleMaps(place: MapPlace) = "https://www.google.com/maps/search/?api=1&query=" + place.query
 
-    fun directions(place: MapPlace) = "https://www.google.com/maps/dir/?api=1&destination=" + place.query
-
     fun openStreetMap(place: MapPlace): String = when (place) {
         is MapPlace.Point -> "https://www.openstreetmap.org/?mlat=${place.latitude}&mlon=${place.longitude}#map=17/${place.latitude}/${place.longitude}"
         is MapPlace.Search -> "https://www.openstreetmap.org/search?query=" + place.text.encodeURLParameter()

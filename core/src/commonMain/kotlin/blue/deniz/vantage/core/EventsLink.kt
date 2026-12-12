@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 
 object EventsLink {
     const val BASE_URL = "https://eventsl.ink/"
+    const val FOLLOW_STORE_PATH = "/smallsync/follow-store"
     private const val UNNAMED_LIST = "List"
 
     data class Intent(val at: String? = null, val url: String? = null, val data: String? = null)
@@ -69,6 +70,11 @@ object EventsLink {
         return url.parameters["url"]?.takeIf(::isHttpUrl)?.let(EventFeed::OpenEvntIndex)
     }
 
+    fun parseFollowLink(url: Url): SubscribedCalendar.Store? {
+        if (url.encodedPath != FOLLOW_STORE_PATH) return null
+        return url.parameters["url"]?.takeIf(::isHttpUrl)?.let(SubscribedCalendar.Store::of)
+    }
+
     fun parseListLink(url: Url): SharedList? {
         val isList = url.encodedPath == "/list" || url.parameters["type"] == "list"
         if (!isList) return null
@@ -89,7 +95,8 @@ object EventsLink {
     fun intentFor(source: EventSource): Intent? = when (source) {
         is EventSource.At -> Intent(at = source.location)
         is EventSource.Http, is EventSource.Folio, is EventSource.MediaWiki -> Intent(url = source.location)
-        is EventSource.WebDav, is EventSource.Calendar, is EventSource.Local, EventSource.Unknown -> null
+        is EventSource.Calendar -> source.documentUri?.let { Intent(url = it) }
+        is EventSource.WebDav, is EventSource.Local, EventSource.Unknown -> null
     }
 
     fun shareLinkTo(source: EventSource): String? = intentFor(source)?.let { shareLinkTo(it) }

@@ -95,7 +95,8 @@ import blue.deniz.vantage.ui.Card
 import blue.deniz.vantage.app.ui.UNTITLED_EVENT
 import blue.deniz.vantage.app.ui.translatedName
 import blue.deniz.vantage.core.nextOccurrenceAt
-import blue.deniz.vantage.core.timeRange
+import blue.deniz.vantage.core.ongoingRange
+import kotlinx.datetime.LocalTime
 import directory.evnt.PartialDate
 import kotlin.time.Instant
 
@@ -187,7 +188,8 @@ private fun AtAGlanceTile(state: AppState, title: String, onChooseMyLocation: ()
         EventListQuery(from = state.listsSplitAt, order = EventListQuery.Order.Start, limit = GLANCE_EVENTS_READ)
     }
     val events = collectAcrossSession("at a glance", query) { state.store.observeList(query) }.orEmpty()
-    val (ongoing, upcoming) = remember(events, now) { ongoingAndUpcoming(events, now) }
+    val timeOfDayForDayOnlyStarts = state.settings.timeOfDayDayOnlyEventsBecomeOngoing
+    val (ongoing, upcoming) = remember(events, now, timeOfDayForDayOnlyStarts) { ongoingAndUpcoming(events, now, timeOfDayForDayOnlyStarts) }
     TileHeader(title)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (periods.isNotEmpty()) {
@@ -223,8 +225,12 @@ private fun AtAGlanceTile(state: AppState, title: String, onChooseMyLocation: ()
 private const val GLANCE_EVENTS_READ = 20
 private const val GLANCE_UPCOMING_SHOWN = 2
 
-private fun ongoingAndUpcoming(events: List<ResolvedEvent>, now: Instant): Pair<List<ResolvedEvent>, List<ResolvedEvent>> {
-    val dated = events.mapNotNull { event -> event.data?.nextOccurrenceAt(now)?.timeRange()?.let { event to it } }
+private fun ongoingAndUpcoming(
+    events: List<ResolvedEvent>,
+    now: Instant,
+    timeOfDayForDayOnlyStarts: LocalTime,
+): Pair<List<ResolvedEvent>, List<ResolvedEvent>> {
+    val dated = events.mapNotNull { event -> event.data?.nextOccurrenceAt(now)?.ongoingRange(timeOfDayForDayOnlyStarts)?.let { event to it } }
     val (ongoing, upcoming) = dated.partition { (_, range) -> now in range }
     return ongoing.map { it.first } to upcoming.sortedBy { it.second.start }.take(GLANCE_UPCOMING_SHOWN).map { it.first }
 }

@@ -7,11 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import blue.deniz.vantage.app.screens.LoadState
 import blue.deniz.vantage.app.screens.loadCatching
+import blue.deniz.vantage.core.CalendarLinkAnswer
+import blue.deniz.vantage.core.CalendarLinkReader
 import blue.deniz.vantage.core.DeviceCalendars
 import blue.deniz.vantage.core.EventSource
-import blue.deniz.vantage.core.CalendarLinkReader
 import blue.deniz.vantage.core.SubscribedCalendar
 import blue.deniz.vantage.storage.EventStore
+import blue.deniz.vantage.storage.FollowedStoreSync
 import blue.deniz.vantage.storage.ForgottenCalendar
 import directory.evnt.convert.ConvertOptions
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
@@ -37,6 +40,7 @@ class RemovedSubscription(val position: Int, val forgotten: ForgottenCalendar)
 class CalendarSync(
     private val store: EventStore,
     private val links: CalendarLinkReader,
+    private val followedStores: FollowedStoreSync,
     val deviceCalendars: DeviceCalendars?,
     private val settings: AppSettings,
     private val clock: Clock,
@@ -52,8 +56,19 @@ class CalendarSync(
     private val scope = MainScope()
     private val running = Mutex()
 
+    init {
+        scope.launch {
+            var known: Set<SubscribedCalendar.Store>? = null
+            store.observeFollowedStores().collect { follows ->
+                val added = follows.toSet() - (known ?: follows.toSet())
+                known = follows.toSet()
+                if (added.isNotEmpty()) syncing { added.forEach { sync(it) } }
+            }
+        }
+    }
+
     fun syncAll() {
-        scope.launch { syncing { settings.subscribedCalendars.forEach { sync(it) } } }
+        scope.launch { syncing { (settings.subscribedCalendars + store.followedStores()).forEach { sync(it) } } }
     }
 
     fun subscribe(calendar: SubscribedCalendar) {
@@ -62,9 +77,13 @@ class CalendarSync(
         scope.launch { syncing { sync(calendar) } }
     }
 
+    fun follow(follow: SubscribedCalendar.Store) {
+        scope.launch { store.followStore(follow) }
+    }
+
     fun unsubscribe(calendar: SubscribedCalendar, onForgotten: (RemovedSubscription) -> Unit = {}) {
         val position = settings.subscribedCalendars.indexOf(calendar)
-        settings.changeSubscribedCalendars(settings.subscribedCalendars - calendar)
+        if (calendar !is SubscribedCalendar.Store) settings.changeSubscribedCalendars(settings.subscribedCalendars - calendar)
         failures.remove(calendar)
         scope.launch { onForgotten(RemovedSubscription(position, running.withLock { store.forgetCalendar(calendar) })) }
     }
@@ -73,6 +92,7 @@ class CalendarSync(
         val calendar = removed.forgotten.calendar
         if (calendar in settings.subscribedCalendars) return
         running.withLock { store.restoreCalendar(removed.forgotten) }
+        if (calendar is SubscribedCalendar.Store) return
         val subscribed = settings.subscribedCalendars
         settings.changeSubscribedCalendars(subscribed.toMutableList().apply { add(removed.position.coerceIn(0, subscribed.size), calendar) })
         syncing { sync(calendar) }
@@ -82,7 +102,7 @@ class CalendarSync(
         scope.launch {
             syncing {
                 store.unhideCalendarEvent(source)
-                if (source.calendar in settings.subscribedCalendars) sync(source.calendar)
+                if (source.calendar is SubscribedCalendar.Store || source.calendar in settings.subscribedCalendars) sync(source.calendar)
             }
         }
     }
@@ -100,27 +120,56 @@ class CalendarSync(
     }
 
     private suspend fun sync(calendar: SubscribedCalendar) {
-        val zone = settings.timeZone
-        val today = clock.todayIn(zone)
-        val within = today.minus(SYNCED_DAYS_BEFORE_TODAY, DateTimeUnit.DAY)..today.plus(SYNCED_DAYS_AFTER_TODAY, DateTimeUnit.DAY)
-        val options = ConvertOptions(language = settings.contentLanguage, timeZoneId = zone.id)
+        var unread = 0
         val loaded = loadCatching {
             when (calendar) {
-                is SubscribedCalendar.Link -> withContext(Dispatchers.Default) { links.read(calendar, within, options) }
-                    .also { contents -> contents.name?.let { linkNames[calendar] = it } }
-                    .entries
-                is SubscribedCalendar.OnDevice -> {
-                    val device = deviceCalendars?.takeIf { it.hasPermission() } ?: return@loadCatching null
-                    device.list().firstOrNull { it.id == calendar.calendarId }?.color?.let { deviceCalendarColors[calendar] = it }
-                    device.read(
-                        calendar.calendarId,
-                        within.start.atStartOfDayIn(zone),
-                        within.endInclusive.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone),
-                        options,
-                    )
-                }
-            }?.let { entries -> store.syncCalendar(calendar, entries) }
+                is SubscribedCalendar.Link -> syncLink(calendar)
+                is SubscribedCalendar.OnDevice -> syncPhoneCalendar(calendar)
+                is SubscribedCalendar.Store -> unread = followedStores.sync(calendar)
+            }
         }
-        if (loaded is LoadState.Failed) failures[calendar] = loaded.message else failures.remove(calendar)
+        when {
+            loaded is LoadState.Failed -> failures[calendar] = loaded.message
+            unread > 0 -> failures[calendar] = if (unread == 1) "Couldn't read 1 event" else "Couldn't read $unread events"
+            else -> failures.remove(calendar)
+        }
     }
+
+    private suspend fun syncLink(link: SubscribedCalendar.Link) {
+        when (val answer = withContext(Dispatchers.Default) { links.read(link, syncedDays(), readOptions()) }) {
+            is CalendarLinkAnswer.ICalendar -> {
+                answer.contents.name?.let { linkNames[link] = it }
+                store.syncCalendar(link, answer.contents.entries)
+            }
+            CalendarLinkAnswer.OpenEvntIndex -> {
+                store.keepFollowedEventsAsOwn(link)
+                settings.changeSubscribedCalendars(settings.subscribedCalendars - link)
+            }
+            CalendarLinkAnswer.SmallsyncStore -> {
+                store.followStore(SubscribedCalendar.Store.of(link.url))
+                settings.changeSubscribedCalendars(settings.subscribedCalendars - link)
+            }
+        }
+    }
+
+    private suspend fun syncPhoneCalendar(calendar: SubscribedCalendar.OnDevice) {
+        val device = deviceCalendars?.takeIf { it.hasPermission() } ?: return
+        val zone = settings.timeZone
+        val within = syncedDays()
+        device.list().firstOrNull { it.id == calendar.calendarId }?.color?.let { deviceCalendarColors[calendar] = it }
+        val entries = device.read(
+            calendar.calendarId,
+            within.start.atStartOfDayIn(zone),
+            within.endInclusive.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone),
+            readOptions(),
+        )
+        store.syncCalendar(calendar, entries)
+    }
+
+    private fun syncedDays(): ClosedRange<LocalDate> {
+        val today = clock.todayIn(settings.timeZone)
+        return today.minus(SYNCED_DAYS_BEFORE_TODAY, DateTimeUnit.DAY)..today.plus(SYNCED_DAYS_AFTER_TODAY, DateTimeUnit.DAY)
+    }
+
+    private fun readOptions() = ConvertOptions(language = settings.contentLanguage, timeZoneId = settings.timeZone.id)
 }

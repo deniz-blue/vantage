@@ -52,7 +52,9 @@ private data class SyncActivity(
     val waitingChanges: Int = 0,
 )
 
-private val SYNCED_TABLES = arrayOf("events", "event_cache", "tags", "tag_parents", "event_tags", "markers", "periods", "credentials")
+private val SYNCED_TABLES = arrayOf(
+    "events", "event_cache", "tags", "tag_parents", "event_tags", "markers", "periods", "credentials", "followed_stores", "hidden_calendar_events",
+)
 private const val MAX_ROUNDS = 4
 private const val PARALLEL_FETCHES = 6
 private val PULL_FROM_START_AFTER = 365.days
@@ -88,13 +90,14 @@ class StoreSync(
     fun observeLocalChanges(): Flow<Unit> = database.invalidationTracker.createFlow(*SYNCED_TABLES).map { }
 
     suspend fun connect(storeUrl: String, token: String) {
-        val access = SmallsyncAccess(storeUrl, token.trim())
+        val trimmedToken = token.trim()
+        val access = SmallsyncAccess(storeUrl, trimmedToken)
         client.describeStore(access)
         running.withLock {
             database.withWriteTransaction {
                 dao.deleteStore()
                 dao.deleteAllRecords()
-                dao.saveStore(SyncStoreEntity(access.normalizedStoreUrl, access.token, storeUuid = null, lastSeq = 0, lastSyncedAt = null))
+                dao.saveStore(SyncStoreEntity(access.normalizedStoreUrl, trimmedToken, storeUuid = null, lastSeq = 0, lastSyncedAt = null))
             }
             activity.value = SyncActivity()
         }
@@ -198,9 +201,8 @@ class StoreSync(
             dao.saveStore(connection.copy(lastSeq = pulled.lastOrNull()?.seq ?: connection.lastSeq, lastSyncedAt = now))
         }
 
-        if (changes.isEmpty()) return false
-        client.push(access, changes)
-        return true
+        if (changes.isNotEmpty()) client.push(access, changes)
+        return changes.isNotEmpty() || writer.mergedTwins
     }
 
     private suspend fun startOver(connection: SyncStoreEntity, storeUuid: String): SyncStoreEntity {
@@ -237,6 +239,8 @@ private fun writeOrder(type: String, isRemoval: Boolean): Int {
         VantageRecordTypes.MARKER,
         VantageRecordTypes.PERIOD,
         VantageRecordTypes.CREDENTIAL,
+        VantageRecordTypes.FOLLOW,
+        VantageRecordTypes.HIDDEN_FOLLOWED_EVENT,
     )
     val index = order.indexOf(type)
     return if (isRemoval) order.size * 2 - index else index

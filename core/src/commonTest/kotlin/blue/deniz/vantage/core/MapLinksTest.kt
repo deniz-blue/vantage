@@ -34,7 +34,6 @@ class MapLinksTest {
         assertEquals("https://www.openstreetmap.org/?mlat=54.6872&mlon=25.2797#map=17/54.6872/25.2797", MapLinks.openStreetMap(point))
         assertEquals("https://www.openstreetmap.org/search?query=Hall%20B", MapLinks.openStreetMap(MapPlace.Search("Hall B")))
         assertEquals("https://www.google.com/maps/search/?api=1&query=54.6872%2C25.2797", MapLinks.googleMaps(point))
-        assertEquals("https://www.google.com/maps/dir/?api=1&destination=Hall%20B", MapLinks.directions(MapPlace.Search("Hall B")))
     }
 
     @Test

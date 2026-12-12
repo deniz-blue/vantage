@@ -1,6 +1,7 @@
 package blue.deniz.vantage.app
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -40,11 +41,14 @@ import blue.deniz.vantage.core.MapPlace
 import blue.deniz.vantage.core.PlaceSearch
 import blue.deniz.vantage.core.WeatherForecasts
 import blue.deniz.vantage.storage.EventStore
+import blue.deniz.vantage.storage.FollowedStoreSync
+import blue.deniz.vantage.storage.AddEventDocumentUriAndFollowedStores
 import blue.deniz.vantage.storage.MoveFolioEditTokensToCredentials
 import blue.deniz.vantage.storage.VantageDatabase
 import io.ktor.client.HttpClient
 import blue.deniz.vantage.core.SmallsyncClient
 import blue.deniz.vantage.storage.StoreSync
+import blue.deniz.vantage.storage.VenueMaps
 import io.ktor.client.engine.okhttp.OkHttp
 import okhttp3.Cache
 import java.util.IllformedLocaleException
@@ -117,23 +121,18 @@ actual fun rememberOpenTextFile(onOpened: (text: String) -> Unit): () -> Unit {
     return remember(launcher) { { launcher.launch(arrayOf("*/*")) } }
 }
 
-private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
-
 @Composable
-actual fun rememberMapApps(): List<MapApp> {
+actual fun rememberSystemMapOpener(): ((MapPlace) -> Unit)? {
     val context = LocalContext.current
-    return remember(context) {
-        val packageManager = context.packageManager
-        packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")), 0)
-            .distinctBy { it.activityInfo.packageName }
-            .filter { it.activityInfo.packageName != context.packageName }
-            .map { info ->
-                val packageName = info.activityInfo.packageName
-                MapApp(info.loadLabel(packageManager).toString(), packageName == GOOGLE_MAPS_PACKAGE) { place ->
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(MapLinks.geo(place))).setPackage(packageName)
-                    context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
+    val uriHandler = LocalUriHandler.current
+    return remember(context, uriHandler) {
+        { place ->
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MapLinks.geo(place))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: ActivityNotFoundException) {
+                uriHandler.openUri(MapLinks.googleMaps(place))
             }
+        }
     }
 }
 
@@ -165,7 +164,7 @@ private const val HTTP_CACHE_BYTES = 20L * 1024 * 1024
 
 fun createAppState(context: Context, backgroundChecks: BackgroundEventChecks? = null): AppState {
     val database = Room.databaseBuilder<VantageDatabase>(context, context.getDatabasePath("vantage.db").absolutePath)
-        .addMigrations(MoveFolioEditTokensToCredentials)
+        .addMigrations(MoveFolioEditTokensToCredentials, AddEventDocumentUriAndFollowedStores)
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()
@@ -182,8 +181,10 @@ fun createAppState(context: Context, backgroundChecks: BackgroundEventChecks? = 
         previews,
         PlaceSearch(client),
         WeatherForecasts(client),
+        VenueMaps(database, client),
         settingsStorage,
         CalendarLinkReader(client),
+        FollowedStoreSync(store, SmallsyncClient(client)),
         AndroidDeviceCalendars(context),
         AndroidPhoneCalendarCopy(context),
         backgroundChecks,

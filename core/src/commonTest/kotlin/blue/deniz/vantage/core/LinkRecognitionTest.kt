@@ -91,6 +91,20 @@ class LinkRecognitionTest {
     }
 
     @Test
+    fun readsAFollowLinkForASmallsyncStore() {
+        val store = SubscribedCalendar.Store("https://protocal.tsx.lt/calendars/abc/")
+        val encoded = "https%3A%2F%2Fprotocal.tsx.lt%2Fcalendars%2Fabc%2F"
+        assertEquals(store, EventsLink.parseFollowLink(Url("https://vantage.tsx.lt/smallsync/follow-store?url=$encoded")))
+        assertEquals(store, EventsLink.parseFollowLink(Url("https://vantage.tsx.lt/smallsync/follow-store?url=https://protocal.tsx.lt/calendars/abc")))
+        assertNull(EventsLink.parseFollowLink(Url("https://vantage.tsx.lt/follow?url=$encoded")))
+        assertNull(EventsLink.parseFollowLink(Url("https://vantage.tsx.lt/follow/smallsync?url=$encoded")))
+        assertNull(EventsLink.parseFollowLink(Url("https://vantage.tsx.lt/smallsync/other?url=$encoded")))
+        assertNull(EventsLink.parseFollowLink(Url("https://vantage.tsx.lt/?type=follow&url=$encoded")))
+        assertNull(EventsLink.parseFollowLink(Url("https://vantage.tsx.lt/smallsync/follow-store?url=at%3A%2F%2Fdid%3Aplc%3Aabc")))
+        assertNull(EventsLink.parseFollowLink(Url("https://vantage.tsx.lt/smallsync/follow-store")))
+    }
+
+    @Test
     fun guessesTheFormatOfAPlainUrlFromItsPath() {
         assertEquals(EventFormat.OpenEvnt, ResolvedEvent.fromLink("https://example.com/a.evnt.json?x=1")?.format)
         assertEquals(EventFormat.ICalendar, ResolvedEvent.fromLink("https://example.com/a.ics")?.format)
@@ -127,6 +141,20 @@ class EventSourceTest {
         )
         assertEquals("https://eventsl.ink/e?url=https%3A%2F%2Ffolio.denizblue.workers.dev%2Fevents%2Fe1.evnt.json", EventsLink.shareLinkTo(EventSource.Folio("e1")))
         assertNull(EventsLink.shareLinkTo(EventSource.Local()))
+    }
+
+    @Test
+    fun anEventFollowedFromAStoreSharesTheLinkItWasReadFrom() {
+        val store = SubscribedCalendar.Store("https://protocal.tsx.lt/calendars/abc/")
+        val event = "https://protocal.tsx.lt/events/1.evnt.json"
+        assertEquals(
+            "https://eventsl.ink/e?url=https%3A%2F%2Fprotocal.tsx.lt%2Fevents%2F1.evnt.json",
+            EventsLink.shareLinkTo(EventSource.Calendar(store, event)),
+        )
+        assertEquals(EventSource.Http(event), ResolvedEvent.fromLink(EventsLink.shareLinkTo(EventSource.Calendar(store, event))!!)?.source)
+        assertNull(EventsLink.shareLinkTo(EventSource.Calendar(store, "local-record-id")))
+        assertNull(EventsLink.shareLinkTo(EventSource.Calendar(SubscribedCalendar.Link("https://example.com/uni.ics"), event)))
+        assertNull(EventsLink.shareLinkTo(EventSource.Calendar(SubscribedCalendar.OnDevice(7), "7")))
     }
 
     @Test

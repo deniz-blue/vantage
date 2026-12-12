@@ -52,7 +52,9 @@ import blue.deniz.vantage.core.WeatherForecasts
 import blue.deniz.vantage.storage.Backup
 import blue.deniz.vantage.storage.EventListQuery
 import blue.deniz.vantage.storage.EventStore
+import blue.deniz.vantage.storage.FollowedStoreSync
 import blue.deniz.vantage.storage.TagEntity
+import blue.deniz.vantage.storage.VenueMaps
 import blue.deniz.vantage.core.EventsLink
 import blue.deniz.vantage.core.SharedList
 import kotlinx.coroutines.flow.first
@@ -86,8 +88,10 @@ class AppState(
     val previews: EventPreviews,
     val places: PlaceSearch,
     val weather: WeatherForecasts,
+    val venueMaps: VenueMaps,
     settingsStorage: KeyValueStorage,
     calendarLinks: CalendarLinkReader,
+    followedStores: FollowedStoreSync,
     deviceCalendars: DeviceCalendars?,
     val phoneCalendarCopy: PhoneCalendarCopy? = null,
     val backgroundChecks: BackgroundEventChecks? = null,
@@ -100,7 +104,7 @@ class AppState(
     val settings = AppSettings(settingsStorage, TimeZone.currentSystemDefault())
     val eventNotifications = eventNotifier?.let { EventNotifications(store, settings, settingsStorage, it, clock) }
     val calendarSelection = CalendarSelection(clock.todayIn(settings.timeZone))
-    val calendars = CalendarSync(store, calendarLinks, deviceCalendars, settings, clock).also { it.syncAll() }
+    val calendars = CalendarSync(store, calendarLinks, followedStores, deviceCalendars, settings, clock).also { it.syncAll() }
     val timeZone get() = settings.timeZone
     var now by mutableStateOf(clock.now())
         private set

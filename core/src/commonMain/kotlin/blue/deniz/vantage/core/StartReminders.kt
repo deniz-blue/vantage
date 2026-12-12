@@ -3,10 +3,7 @@ package blue.deniz.vantage.core
 import directory.evnt.Occurrence
 import directory.evnt.OpenEvnt
 import directory.evnt.PartialDate
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
-import kotlinx.datetime.atTime
-import kotlinx.datetime.toInstant
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -34,7 +31,7 @@ private fun Occurrence.startReminders(settings: StartReminderSettings): List<Sta
     is PartialDate.Time -> settings.leadsBeforeStart.map { StartReminder(this, start.startInstant - it, start.startInstant) }
     is PartialDate.Day -> listOfNotNull(
         settings.timeOfDayForDayOnlyStarts?.let {
-            StartReminder(this, LocalDate(start.year, start.month, start.day).atTime(it).toInstant(start.timeZone), start.endInstant)
+            StartReminder(this, start.instantAt(it), start.endInstant)
         },
     )
     else -> emptyList()

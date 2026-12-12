@@ -65,5 +65,6 @@ From `WebAddresses.kt`. Useful for deep links and for checking a screen in the w
 | `/new?text=…&day=YYYY-MM-DD` | the new event editor, prefilled |
 | `/feed?type=index&url=…` | an Open Evnt index |
 | `/feed?type=at&repo=…&collection=…` | the records in an AT repository |
+| `/smallsync/follow-store?url=…` (`url` is the percent-encoded store address, http/https) | the page that asks to follow a smallsync store |
 | `/settings`, `/settings/<page>` | settings; pages: appearance, notifications, backup, home, tags, calendars, following, about, developer-tools |
 | `/setup` | first-run setup |

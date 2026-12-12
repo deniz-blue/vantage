@@ -17,7 +17,10 @@ import blue.deniz.vantage.core.PlaceSearch
 import blue.deniz.vantage.core.WeatherForecasts
 import blue.deniz.vantage.storage.EventStore
 import blue.deniz.vantage.storage.StoreSync
+import blue.deniz.vantage.storage.VenueMaps
 import blue.deniz.vantage.core.SmallsyncClient
+import blue.deniz.vantage.storage.FollowedStoreSync
+import blue.deniz.vantage.storage.AddEventDocumentUriAndFollowedStores
 import blue.deniz.vantage.storage.MoveFolioEditTokensToCredentials
 import blue.deniz.vantage.storage.VantageDatabase
 import blue.deniz.vantage.ui.BrowserBackDispatcher
@@ -47,7 +50,7 @@ private fun keepKeyboardFocusOnCompose() {
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     val database = Room.databaseBuilder<VantageDatabase>("vantage.db")
-        .addMigrations(MoveFolioEditTokensToCredentials)
+        .addMigrations(MoveFolioEditTokensToCredentials, AddEventDocumentUriAndFollowedStores)
         .setDriver(WebWorkerSQLiteDriver(createSqliteWorker()))
         .build()
     val client = browserHttpClient()
@@ -60,8 +63,10 @@ fun main() {
         previews,
         PlaceSearch(client),
         WeatherForecasts(client),
+        VenueMaps(database, client),
         BrowserLocalStorage,
         CalendarLinkReader(client),
+        FollowedStoreSync(store, SmallsyncClient(client)),
         deviceCalendars = null,
         storeSync = StoreSync(database, store, SmallsyncClient(client)),
     )

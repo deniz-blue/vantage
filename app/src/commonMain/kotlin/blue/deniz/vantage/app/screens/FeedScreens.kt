@@ -73,7 +73,6 @@ import blue.deniz.vantage.core.EventOrder
 import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.EventsLink
 import blue.deniz.vantage.core.ResolvedEvent
-import blue.deniz.vantage.core.SubscribedCalendar
 import blue.deniz.vantage.core.TimeFilter
 import blue.deniz.vantage.core.address
 import io.ktor.http.parseUrl
@@ -286,8 +285,6 @@ private fun FeedFiltersSheet(state: AppState, feed: EventFeed, filters: FeedFilt
 private fun FeedMenuSheet(state: AppState, feed: EventFeed, title: String, visible: Boolean, onDismiss: () -> Unit) {
     val tiles = state.settings.homeTiles
     val onHome = tiles.any { it is HomeTile.Feed && it.feed == feed }
-    val calendarLink = (feed as? EventFeed.OpenEvntIndex)?.let { SubscribedCalendar.Link(it.url) }
-    val subscribed = calendarLink != null && calendarLink in state.settings.subscribedCalendars
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -320,19 +317,6 @@ private fun FeedMenuSheet(state: AppState, feed: EventFeed, title: String, visib
                     if (read is LoadState.Failed) failure = read.message else addToHome()
                 }
             })
-        }
-        if (calendarLink != null) {
-            if (subscribed) {
-                MenuItem("Unfollow", leadingIcon = AppIcons.Rss, onClick = {
-                    onDismiss()
-                    state.calendars.unsubscribe(calendarLink) { removed -> state.offerUndo("Unfollowed") { state.calendars.restore(removed) } }
-                })
-            } else {
-                MenuItem("Follow", leadingIcon = AppIcons.Rss, onClick = {
-                    onDismiss()
-                    state.calendars.subscribe(calendarLink)
-                })
-            }
         }
         }
     }

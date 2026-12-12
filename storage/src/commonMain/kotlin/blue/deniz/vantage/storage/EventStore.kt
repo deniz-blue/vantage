@@ -9,11 +9,13 @@ import blue.deniz.vantage.core.CalendarMarker
 import blue.deniz.vantage.core.CalendarPeriod
 import blue.deniz.vantage.core.EventException
 import blue.deniz.vantage.core.EventFormat
+import blue.deniz.vantage.core.EventIdentity
 import blue.deniz.vantage.core.EventResolver
 import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.EventSourceType
 import blue.deniz.vantage.core.FolioClient
 import blue.deniz.vantage.core.canUploadToFolio
+import blue.deniz.vantage.core.documentUri
 import blue.deniz.vantage.core.ResolvedEvent
 import kotlin.time.Instant
 import blue.deniz.vantage.core.Revision
@@ -21,6 +23,7 @@ import blue.deniz.vantage.core.SubscribedCalendar
 import blue.deniz.vantage.core.timeRanges
 import directory.evnt.OpenEvnt
 import directory.evnt.translate
+import androidx.room3.withWriteTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -77,6 +80,10 @@ class ForgottenCalendar internal constructor(
     internal val hidden: List<HiddenCalendarEventEntity>,
 )
 
+class FollowedEvent(val uid: String, val event: ResolvedEvent)
+
+internal class Placement(val keptId: String, val mergedTwins: Boolean)
+
 class RemovedTag internal constructor(
     val tag: TagEntity,
     internal val eventLinks: List<EventTagEntity>,
@@ -93,6 +100,7 @@ class EventStore(
     private val events get() = database.events()
     private val tags get() = database.tags()
     private val hiddenCalendarEvents get() = database.hiddenCalendarEvents()
+    private val followedStoreRows get() = database.followedStores()
     private val credentials get() = database.credentials()
     private val pendingUploads get() = database.pendingUploads()
     private val uploading = Mutex()
@@ -123,13 +131,55 @@ class EventStore(
     @OptIn(ExperimentalUuidApi::class)
     suspend fun add(event: ResolvedEvent): String {
         val id = Uuid.random().toString()
-        events.insertEventWithCache(
+        val placement = place(
             EventEntity(id = id, source = event.source, format = event.format, createdAt = clock.now()),
             cacheOf(id, event),
             timeRangesOf(id, event),
+            documentId = event.data?.id,
         )
         saveEditTokenOf(event)
-        return id
+        return placement.keptId
+    }
+
+    private fun StoredEvent.identity() = EventIdentity.of(event.source, cache?.data?.id)
+
+    private suspend fun findTwins(identity: EventIdentity, except: String? = null): List<StoredEvent> {
+        val ids = buildSet {
+            identity.documentUri?.let { addAll(events.idsWithDocumentUri(it)) }
+            identity.claimedId?.let { addAll(events.idsOfDocumentsWithId(it)) }
+        } - setOfNotNull(except)
+        return ids.mapNotNull { events.findEvent(it) }.filter { it.identity().isSameEventAs(identity) }
+    }
+
+    internal suspend fun place(
+        candidate: EventEntity,
+        cache: EventCacheEntity?,
+        timeRanges: List<EventTimeRangeEntity>,
+        documentId: String?,
+        tagIds: Collection<String> = emptyList(),
+    ): Placement = database.withWriteTransaction {
+        val twins = findTwins(EventIdentity.of(candidate.source, documentId), except = candidate.id)
+        val keptId = (twins.map { it.event.rank to it.event.id } + (candidate.rank to candidate.id)).minBy { it.first }.second
+        val carried = tagIds.toMutableSet()
+        for (twin in twins.filter { it.event.id != keptId }) {
+            tags.tagLinksOf(twin.event.id).mapTo(carried) { it.tagId }
+            events.deleteEvent(twin.event.id)
+        }
+        val candidateExists = events.findEvent(candidate.id) != null
+        when {
+            keptId != candidate.id -> if (candidateExists) {
+                tags.tagLinksOf(candidate.id).mapTo(carried) { it.tagId }
+                events.deleteEvent(candidate.id)
+            }
+            candidateExists -> {
+                events.updateEvent(candidate)
+                cache?.let { events.saveCache(it, timeRanges) }
+            }
+            cache != null -> events.insertEventWithCache(candidate, cache, timeRanges)
+            else -> events.insertEvent(candidate)
+        }
+        carried.forEach { tags.tagEvent(EventTagEntity(keptId, it)) }
+        Placement(keptId, mergedTwins = twins.isNotEmpty())
     }
 
     private suspend fun saveEditTokenOf(event: ResolvedEvent) {
@@ -201,7 +251,6 @@ class EventStore(
         events.applyEventChanges(EventChanges(added = emptyList(), changed = emptyList(), removedIds = ids))
     }
 
-    @OptIn(ExperimentalUuidApi::class)
     suspend fun syncCalendar(calendar: SubscribedCalendar, entries: List<CalendarEntry>) {
         val stored = storedEventsOf(calendar)
         val hidden = hiddenUidsOf(calendar)
@@ -219,20 +268,68 @@ class EventStore(
                 updatedAt = now,
             )
             when {
-                existing == null -> {
-                    val id = Uuid.random().toString()
-                    added += EventWrite(
-                        EventEntity(id = id, source = event.source, format = event.format, createdAt = now),
-                        cacheOf(id, event),
-                        timeRangesOf(id, event),
-                    )
-                }
+                existing == null -> added += addedWrite(event, now)
                 existing.cache?.data != entry.event -> changed += CacheWrite(cacheOf(existing.event.id, event), timeRangesOf(existing.event.id, event), replacedAt = now)
             }
         }
         val uids = entries.mapTo(HashSet()) { it.uid }
         events.applyEventChanges(EventChanges(added, changed, stored.filterKeys { it !in uids }.values.map { it.event.id }))
     }
+
+    @OptIn(ExperimentalUuidApi::class)
+    private fun addedWrite(event: ResolvedEvent, createdAt: Instant): EventWrite {
+        val id = Uuid.random().toString()
+        return EventWrite(EventEntity(id = id, source = event.source, format = event.format, createdAt = createdAt), cacheOf(id, event), timeRangesOf(id, event))
+    }
+
+    suspend fun syncFollowedStore(follow: SubscribedCalendar.Store, followed: List<FollowedEvent>, unreadUids: Set<String>) {
+        database.withWriteTransaction {
+            val stored = storedEventsOf(follow)
+            val hidden = hiddenUidsOf(follow)
+            val now = clock.now()
+            val added = mutableListOf<EventWrite>()
+            val changed = mutableListOf<CacheWrite>()
+            val removed = mutableListOf<String>()
+            val taken = mutableListOf<EventIdentity>()
+            for (entry in followed.distinctBy { it.uid }.filterNot { it.uid in hidden }) {
+                val identity = EventIdentity.of(entry.event.source, entry.event.data?.id)
+                val existing = stored[entry.uid]
+                val heldElsewhere = taken.any { it.isSameEventAs(identity) } ||
+                    findTwins(identity).any { (it.event.source as? EventSource.Calendar)?.calendar != follow }
+                if (heldElsewhere) {
+                    existing?.let { removed += it.event.id }
+                    continue
+                }
+                taken += identity
+                val event = entry.event.copy(id = existing?.event?.id, source = EventSource.Calendar(follow, entry.uid), updatedAt = now)
+                when {
+                    existing == null -> added += addedWrite(event, now)
+                    existing.cache?.data != event.data -> changed += CacheWrite(cacheOf(existing.event.id, event), timeRangesOf(existing.event.id, event), replacedAt = now)
+                }
+            }
+            val listed = followed.mapTo(HashSet()) { it.uid } + unreadUids
+            removed += stored.filterKeys { it !in listed }.values.map { it.event.id }
+            events.applyEventChanges(EventChanges(added, changed, removed))
+        }
+    }
+
+    suspend fun keepFollowedEventsAsOwn(calendar: SubscribedCalendar.Link) {
+        database.withWriteTransaction {
+            for (stored in storedEventsOf(calendar).values) {
+                val uid = (stored.event.source as EventSource.Calendar).uid
+                val source = ResolvedEvent.fromLink(uid)?.source?.takeIf { it is EventSource.Remote } ?: EventSource.Local()
+                place(stored.event.copy(source = source, documentUri = source.documentUri), stored.cache, events.timeRangesOf(stored.event.id), stored.cache?.data?.id)
+            }
+            hiddenCalendarEvents.all().filter { (it.source as? EventSource.Calendar)?.calendar == calendar }.forEach { hiddenCalendarEvents.delete(it.source) }
+        }
+    }
+
+    fun observeFollowedStores(): Flow<List<SubscribedCalendar.Store>> =
+        followedStoreRows.observeAll().map { rows -> rows.map { SubscribedCalendar.Store(it.url) } }
+
+    suspend fun followedStores(): List<SubscribedCalendar.Store> = followedStoreRows.all().map { SubscribedCalendar.Store(it.url) }
+
+    suspend fun followStore(follow: SubscribedCalendar.Store) = followedStoreRows.add(FollowedStoreEntity(follow.url))
 
     suspend fun forgetCalendar(calendar: SubscribedCalendar): ForgottenCalendar {
         val stored = storedEventsOf(calendar).values
@@ -244,10 +341,12 @@ class EventStore(
         )
         events.applyEventChanges(EventChanges(emptyList(), emptyList(), stored.map { it.event.id }))
         hidden.forEach { hiddenCalendarEvents.delete(it.source) }
+        if (calendar is SubscribedCalendar.Store) followedStoreRows.delete(calendar.url)
         return forgotten
     }
 
     suspend fun restoreCalendar(forgotten: ForgottenCalendar) {
+        (forgotten.calendar as? SubscribedCalendar.Store)?.let { followStore(it) }
         forgotten.hidden.forEach { hiddenCalendarEvents.upsert(it) }
         forgotten.events.forEach { reinsert(it) }
     }
@@ -438,9 +537,10 @@ class EventStore(
     }
 
     private suspend fun reinsert(removed: RemovedEvent) {
-        if (events.findEvent(removed.stored.event.id) != null) return
-        events.insertStoredEvent(removed.stored, removed.timeRanges)
-        removed.tagLinks.filter { tags.find(it.tagId) != null }.forEach { tags.tagEvent(it) }
+        val stored = removed.stored
+        if (events.findEvent(stored.event.id) != null) return
+        val tagIds = removed.tagLinks.map { it.tagId }.filter { tags.find(it) != null }
+        place(stored.event, stored.cache, removed.timeRanges, stored.cache?.data?.id, tagIds)
     }
 
     suspend fun removeAll() = events.deleteAllEvents()
@@ -450,7 +550,8 @@ class EventStore(
     suspend fun findStoredCopyId(event: ResolvedEvent): String? = when (event.source) {
         EventSource.Unknown -> null
         is EventSource.Local -> event.data?.let { events.findEventIdBySourceAndDocumentId(event.source, it.id) }
-        else -> events.findEventIdBySource(event.source)
+        is EventSource.Calendar -> events.findEventIdBySource(event.source)
+        is EventSource.Remote -> findTwins(EventIdentity.of(event.source, event.data?.id)).minByOrNull { it.event.rank }?.event?.id
     }
 
     private suspend fun storedPreviewOf(event: ResolvedEvent): LinkPreview.AlreadyStored? {
@@ -556,19 +657,16 @@ class EventStore(
                     updatedAt = clock.now().takeIf { event.source !is EventSource.Remote },
                 ),
             )
-            if (events.findEvent(event.id) == null) {
-                events.insertEventWithCache(
-                    EventEntity(event.id, event.source, resolved.format, event.createdAt),
-                    cacheOf(event.id, resolved),
-                    timeRangesOf(event.id, resolved),
-                )
-            } else {
-                events.updateSource(event.id, event.source)
-                save(resolved)
-            }
             val kept = event.tags.filter { it in tagIds }
-            tags.tagLinksOf(event.id).filter { it.tagId !in kept }.forEach { tags.untagEvent(it) }
-            kept.forEach { tags.tagEvent(EventTagEntity(event.id, it)) }
+            val existed = events.findEvent(event.id) != null
+            val keptId = place(
+                EventEntity(event.id, event.source, resolved.format, event.createdAt),
+                cacheOf(event.id, resolved),
+                timeRangesOf(event.id, resolved),
+                documentId = resolved.data?.id,
+                tagIds = kept,
+            ).keptId
+            if (existed && keptId == event.id) tags.tagLinksOf(keptId).filter { it.tagId !in kept }.forEach { tags.untagEvent(it) }
         }
         backup.markers.forEach { saveMarker(it) }
         backup.periods.forEach { savePeriod(it) }

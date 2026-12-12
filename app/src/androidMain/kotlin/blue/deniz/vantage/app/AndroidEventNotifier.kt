@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Build
 import blue.deniz.vantage.app.screens.loadCatching
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,8 @@ private const val START_REMINDERS_CHANNEL = "start-reminders"
 private const val ONGOING_EVENTS_CHANNEL = "ongoing-events"
 private const val START_REMINDER_NOTIFICATION_ID = 1
 private const val ONGOING_EVENT_NOTIFICATION_ID = 2
+private const val ONGOING_EVENT_TITLE = "Ongoing Event"
+private const val ONGOING_EVENT_KEY_EXTRA = "blue.deniz.vantage.ONGOING_EVENT_KEY"
 
 class AndroidEventNotifier(private val context: Context) : EventNotifier {
     private val notifications get() = context.getSystemService(NotificationManager::class.java)
@@ -30,19 +33,17 @@ class AndroidEventNotifier(private val context: Context) : EventNotifier {
         notifications.notify(notification.key, START_REMINDER_NOTIFICATION_ID, build(notification, START_REMINDERS_CHANNEL).setAutoCancel(true).build())
     }
 
-    override fun replaceOngoingEvents(notifications: List<EventNotification>) {
+    override fun replaceOngoingEvents(notifications: List<OngoingEventNotification>) {
         val manager = this.notifications
         val keys = notifications.map { it.key }.toSet()
         manager.activeNotifications
             .filter { it.id == ONGOING_EVENT_NOTIFICATION_ID && it.tag !in keys }
             .forEach { manager.cancel(it.tag, it.id) }
         if (notifications.isEmpty()) return
-        manager.createNotificationChannel(NotificationChannel(ONGOING_EVENTS_CHANNEL, "Ongoing Event", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(ONGOING_EVENTS_CHANNEL, ONGOING_EVENT_TITLE, NotificationManager.IMPORTANCE_LOW))
         val now = Clock.System.now()
         for (notification in notifications) {
-            val builder = build(notification, ONGOING_EVENTS_CHANNEL).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
-            notification.endsAt?.let { builder.setTimeoutAfter((it - now).inWholeMilliseconds) }
-            manager.notify(notification.key, ONGOING_EVENT_NOTIFICATION_ID, builder.build())
+            manager.notify(notification.key, ONGOING_EVENT_NOTIFICATION_ID, buildOngoing(notification, now))
         }
     }
 
@@ -65,21 +66,75 @@ class AndroidEventNotifier(private val context: Context) : EventNotifier {
         }
     }
 
-    private fun build(notification: EventNotification, channel: String): Notification.Builder {
+    private fun build(notification: EventNotification, channel: String): Notification.Builder =
+        builder(channel, notification.key, notification.eventId)
+            .setContentTitle(notification.title)
+            .setContentText(notification.text.ifEmpty { null })
+
+    private fun buildOngoing(notification: OngoingEventNotification, now: Instant): Notification {
+        val end = endOngoingEvent(notification.key)
+        val builder = builder(ONGOING_EVENTS_CHANNEL, notification.key, notification.eventId)
+            .setContentTitle(ONGOING_EVENT_TITLE)
+            .setContentText(notification.name)
+            .setSubText(notification.detail.ifEmpty { null })
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setDeleteIntent(end)
+            .setTimeoutAfter((notification.timesOutAt - now).inWholeMilliseconds)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+        val endsAt = notification.endsAt
+        if (endsAt == null) {
+            builder.setWhen(notification.startsAt.toEpochMilliseconds())
+            builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ongoing_event_end), "End", end).build())
+        } else {
+            val total = (endsAt - notification.startsAt).inWholeSeconds.toInt().coerceAtLeast(1)
+            val elapsed = (now - notification.startsAt).inWholeSeconds.toInt().coerceIn(0, total)
+            builder.setWhen(endsAt.toEpochMilliseconds()).setChronometerCountDown(true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                builder.setStyle(Notification.ProgressStyle().addProgressSegment(Notification.ProgressStyle.Segment(total)).setProgress(elapsed))
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) builder.setRequestPromotedOngoing(true)
+        return builder.build()
+    }
+
+    private fun builder(channel: String, key: String, eventId: String): Notification.Builder {
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
-            .putExtra(EVENT_ID_EXTRA, notification.eventId)
+            .putExtra(EVENT_ID_EXTRA, eventId)
         val tap = PendingIntent.getActivity(
             context,
-            notification.key.hashCode(),
+            key.hashCode(),
             open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.event_change_notification)
-            .setContentTitle(notification.title)
-            .setContentText(notification.text.ifEmpty { null })
             .setCategory(Notification.CATEGORY_EVENT)
             .setContentIntent(tap)
+    }
+
+    private fun endOngoingEvent(key: String): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        key.hashCode(),
+        Intent(context, EndOngoingEventReceiver::class.java).putExtra(ONGOING_EVENT_KEY_EXTRA, key),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+}
+
+class EndOngoingEventReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val key = intent.getStringExtra(ONGOING_EVENT_KEY_EXTRA) ?: return
+        context.getSystemService(NotificationManager::class.java).cancel(key, ONGOING_EVENT_NOTIFICATION_ID)
+        val notifications = (context.applicationContext as AppStateOwner).appState.eventNotifications ?: return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                loadCatching { notifications.endOngoingEvent(key) }
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 

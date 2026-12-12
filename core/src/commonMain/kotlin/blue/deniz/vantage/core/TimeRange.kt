@@ -3,6 +3,10 @@ package blue.deniz.vantage.core
 import directory.evnt.Occurrence
 import directory.evnt.OpenEvnt
 import directory.evnt.PartialDate
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.atTime
+import kotlinx.datetime.toInstant
 import kotlin.time.Instant
 
 data class TimeRange(val start: Instant, val end: Instant, val sortsAt: Instant = start) : Comparable<TimeRange> {
@@ -20,6 +24,8 @@ val PartialDate.sortsAt: Instant
         is PartialDate.Year, is PartialDate.Month -> endInstant
         is PartialDate.Day, is PartialDate.Time -> startInstant
     }
+
+fun PartialDate.Day.instantAt(timeOfDay: LocalTime): Instant = LocalDate(year, month, day).atTime(timeOfDay).toInstant(timeZone)
 
 fun Occurrence.timeRange(): TimeRange? {
     val start = this.start ?: return null

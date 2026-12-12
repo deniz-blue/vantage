@@ -12,6 +12,7 @@ import androidx.room3.Update
 import androidx.room3.Upsert
 import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
+import blue.deniz.vantage.core.documentUri
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Instant
 
@@ -26,8 +27,11 @@ abstract class EventDao {
     @Update
     abstract suspend fun updateEvent(event: EventEntity)
 
-    @Query("UPDATE events SET source = :source WHERE id = :id")
-    abstract suspend fun updateSource(id: String, source: EventSource)
+    @Transaction
+    open suspend fun updateSource(id: String, source: EventSource) = setSource(id, source, source.documentUri)
+
+    @Query("UPDATE events SET source = :source, documentUri = :documentUri WHERE id = :id")
+    protected abstract suspend fun setSource(id: String, source: EventSource, documentUri: String?)
 
     @Upsert
     abstract suspend fun upsertCache(cache: EventCacheEntity)
@@ -59,6 +63,12 @@ abstract class EventDao {
 
     @Query("SELECT e.id FROM events e JOIN event_cache c ON c.eventId = e.id WHERE e.source = :source AND json_extract(c.data, '$.id') = :documentId LIMIT 1")
     abstract suspend fun findEventIdBySourceAndDocumentId(source: EventSource, documentId: String): String?
+
+    @Query("SELECT id FROM events WHERE documentUri = :documentUri")
+    abstract suspend fun idsWithDocumentUri(documentUri: String): List<String>
+
+    @Query("SELECT e.id FROM events e JOIN event_cache c ON c.eventId = e.id WHERE json_extract(c.data, '$.id') = :documentId")
+    abstract suspend fun idsOfDocumentsWithId(documentId: String): List<String>
 
     @Transaction
     @Query("SELECT * FROM events WHERE id = :id")
@@ -123,6 +133,15 @@ abstract class EventDao {
         for (changed in changes.changed) saveCacheKeepingSeenVersion(changed.cache, changed.timeRanges, changed.replacedAt)
         for (id in changes.removedIds) deleteEvent(id)
     }
+}
+
+@Dao
+interface VenueMapDownloadDao {
+    @Query("SELECT * FROM venue_map_downloads WHERE url = :url ORDER BY downloadedAt DESC LIMIT 1")
+    suspend fun findNewestFrom(url: String): VenueMapDownloadEntity?
+
+    @Upsert
+    suspend fun upsert(download: VenueMapDownloadEntity)
 }
 
 @Dao
@@ -249,6 +268,21 @@ interface HiddenCalendarEventDao {
 
     @Query("DELETE FROM hidden_calendar_events WHERE source = :source")
     suspend fun delete(source: EventSource)
+}
+
+@Dao
+interface FollowedStoreDao {
+    @Query("SELECT * FROM followed_stores ORDER BY url")
+    suspend fun all(): List<FollowedStoreEntity>
+
+    @Query("SELECT * FROM followed_stores ORDER BY url")
+    fun observeAll(): Flow<List<FollowedStoreEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun add(store: FollowedStoreEntity)
+
+    @Query("DELETE FROM followed_stores WHERE url = :url")
+    suspend fun delete(url: String)
 }
 
 @Dao

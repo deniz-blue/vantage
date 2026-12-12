@@ -19,6 +19,8 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
+const val SMALLSYNC_TYPE = "blue.deniz.smallsync#0"
+
 @Serializable
 data class SmallsyncStoreInfo(val uuid: String, val scopes: List<String> = emptyList())
 
@@ -56,7 +58,7 @@ data class SmallsyncChange(
 @Serializable
 data class SmallsyncPushResult(val seq: Long? = null, val error: String? = null, val message: String? = null)
 
-data class SmallsyncAccess(val storeUrl: String, val token: String) {
+data class SmallsyncAccess(val storeUrl: String, val token: String? = null) {
     val normalizedStoreUrl get() = storeUrl.trim().let { if (it.endsWith("/")) it else "$it/" }
 }
 
@@ -83,7 +85,7 @@ private val smallsyncJson = Json {
 
 class SmallsyncClient(private val client: HttpClient) {
     suspend fun describeStore(access: SmallsyncAccess): SmallsyncStoreInfo =
-        decode(SmallsyncStoreInfo.serializer(), client.get(access.normalizedStoreUrl) { bearerAuth(access.token) })
+        decode(SmallsyncStoreInfo.serializer(), client.get(access.normalizedStoreUrl) { authorizeWith(access) })
 
     suspend fun pull(access: SmallsyncAccess, since: Long, types: Collection<String>): List<SmallsyncEntry> {
         val entries = mutableListOf<SmallsyncEntry>()
@@ -92,7 +94,7 @@ class SmallsyncClient(private val client: HttpClient) {
             val page = decode(
                 PullAnswer.serializer(),
                 client.get(access.normalizedStoreUrl + "pull") {
-                    bearerAuth(access.token)
+                    authorizeWith(access)
                     parameter("since", cursor)
                     parameter("types", types.joinToString(","))
                 },
@@ -109,7 +111,7 @@ class SmallsyncClient(private val client: HttpClient) {
             results += decode(
                 PushAnswer.serializer(),
                 client.post(access.normalizedStoreUrl + "push") {
-                    bearerAuth(access.token)
+                    authorizeWith(access)
                     jsonBody(smallsyncJson.encodeToString(PushRequest.serializer(), PushRequest(batch)))
                 },
             ).results
@@ -130,6 +132,10 @@ class SmallsyncClient(private val client: HttpClient) {
             size += changeSize
         }
         return batches
+    }
+
+    private fun HttpRequestBuilder.authorizeWith(access: SmallsyncAccess) {
+        access.token?.takeIf { it.isNotBlank() }?.let { bearerAuth(it) }
     }
 
     private fun HttpRequestBuilder.jsonBody(json: String) {

@@ -124,6 +124,7 @@ fun EventsViewContent(
             EventMap(
                 events,
                 query,
+                state.venueMaps,
                 start = state.settings.myLocation?.let { MapCamera(it.latitude, it.longitude, MY_LOCATION_ZOOM) },
                 onOpenEvent = { currentActions.open(it) },
                 modifier = Modifier.fillMaxSize(),

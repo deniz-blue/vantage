@@ -29,10 +29,8 @@ expect fun countryName(code: String, displayLanguage: String): String
 @Composable
 expect fun wallpaperColorScheme(dark: Boolean): ColorScheme?
 
-class MapApp(val name: String, val isGoogleMaps: Boolean, val open: (MapPlace) -> Unit)
-
 @Composable
-expect fun rememberMapApps(): List<MapApp>
+expect fun rememberSystemMapOpener(): ((MapPlace) -> Unit)?
 
 expect fun imageBitmapFromArgb(pixels: IntArray, width: Int, height: Int): ImageBitmap
 

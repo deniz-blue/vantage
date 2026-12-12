@@ -7,35 +7,38 @@ import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 class CalendarLinkReaderTest {
     private val within = LocalDate(2026, 1, 1)..LocalDate(2027, 1, 1)
 
+    private val link = SubscribedCalendar.Link("https://example.com/feed")
+
+    private suspend fun answerTo(body: String) =
+        CalendarLinkReader(FakeServer(mapOf(link.url to { respond(body) })).client).read(link, within, ConvertOptions())
+
     @Test
-    fun anOpenEvntIndexIsReadAsCalendarEntriesKeyedByDocumentId() = runTest {
-        val link = SubscribedCalendar.Link("https://meets.example/calendars/abc.json")
-        val server = FakeServer(mapOf(
-            link.url to { respond("""{"version":1,"items":[{"href":"/calendars/abc/events/1.evnt.json"}],"next":"/calendars/abc.json?page=2"}""") },
-            "https://meets.example/calendars/abc.json?page=2" to { respond("""{"version":1,"items":[{"href":"https://meets.example/calendars/abc/events/2.evnt.json"}]}""") },
-            "https://meets.example/calendars/abc/events/1.evnt.json" to {
-                respond("""{"v":"0.2","id":"https://meets.example/events/1.evnt.json","name":{"und":"Bar meet"}}""")
-            },
-            "https://meets.example/calendars/abc/events/2.evnt.json" to {
-                respond("""{"v":"0.2","id":"https://meets.example/events/2.evnt.json","name":{"und":"Picnic"}}""")
-            },
-        ))
-        val contents = CalendarLinkReader(server.client).read(link, within, ConvertOptions())
-        assertEquals(
-            listOf("https://meets.example/events/1.evnt.json", "https://meets.example/events/2.evnt.json"),
-            contents.entries.map { it.uid },
+    fun anICalendarFileIsReadAsCalendarEntries() = runTest {
+        val answer = answerTo(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\nBEGIN:VEVENT\r\nUID:lecture@uni\r\nDTSTAMP:20261101T000000Z\r\n" +
+                "DTSTART:20261110T100000Z\r\nDTEND:20261110T110000Z\r\nSUMMARY:Lecture\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
         )
-        assertEquals(listOf(mapOf("und" to "Bar meet"), mapOf("und" to "Picnic")), contents.entries.map { it.event.name })
+        assertEquals(listOf("lecture@uni"), assertIs<CalendarLinkAnswer.ICalendar>(answer).contents.entries.map { it.uid })
     }
 
     @Test
-    fun aLinkThatIsNeitherFormatFails() = runTest {
-        val link = SubscribedCalendar.Link("https://example.com/page")
-        val server = FakeServer(mapOf(link.url to { respond("<html></html>") }))
-        assertFailsWith<EventException> { CalendarLinkReader(server.client).read(link, within, ConvertOptions()) }
+    fun anOpenEvntIndexIsRecognizedSoItCanBeConverted() = runTest {
+        assertEquals(CalendarLinkAnswer.OpenEvntIndex, answerTo("""{"version":1,"items":[{"href":"/events/1.evnt.json"}]}"""))
+    }
+
+    @Test
+    fun aSmallsyncStoreIsRecognizedSoItCanBeFollowed() = runTest {
+        assertEquals(CalendarLinkAnswer.SmallsyncStore, answerTo("""{"${'$'}type":"blue.deniz.smallsync#0","uuid":"u1","sse":false}"""))
+    }
+
+    @Test
+    fun aLinkThatIsNoneOfThoseFails() = runTest {
+        assertFailsWith<EventException> { answerTo("<html></html>") }
+        assertFailsWith<EventException> { answerTo("""{"hello":"world"}""") }
     }
 }

@@ -546,7 +546,7 @@ private fun EventPageBody(
             if (occurrences.isNotEmpty()) ListSection(Modifier.padding(top = Spacing.sm)) {
                 OccurrenceRows(state, data?.translatedName(preferredLanguages) ?: UNTITLED_EVENT, data, occurrences, marks)
             }
-            data?.venue?.let { venue -> ListSection(Modifier.padding(top = Spacing.sm)) { VenueCard(venue, preferredLanguages) } }
+            data?.venue?.let { venue -> ListSection(Modifier.padding(top = Spacing.sm)) { VenueCard(state, venue, viewedEventId = event.id) } }
         }
         if (wide) {
             Row {

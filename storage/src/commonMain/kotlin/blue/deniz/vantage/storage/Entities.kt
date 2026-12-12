@@ -12,16 +12,18 @@ import blue.deniz.vantage.core.EventError
 import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.Revision
+import blue.deniz.vantage.core.documentUri
 import directory.evnt.OpenEvnt
 import directory.evnt.PartialDate
 import kotlin.time.Instant
 
-@Entity(tableName = "events")
+@Entity(tableName = "events", indices = [Index("documentUri", unique = true)])
 data class EventEntity(
     @PrimaryKey val id: String,
     val source: EventSource,
     val format: EventFormat,
     val createdAt: Instant,
+    val documentUri: String? = source.documentUri,
 )
 
 @Entity(
@@ -58,6 +60,12 @@ data class SeenEventVersionEntity(@PrimaryKey val eventId: String, val data: Ope
 data class ChangedEvent(val id: String, val data: OpenEvnt, val differences: List<EventDifference>)
 
 data class SeenAndCurrentEvent(val eventId: String, val seenData: OpenEvnt, val currentData: OpenEvnt?)
+
+@Entity(
+    tableName = "venue_map_downloads",
+    foreignKeys = [ForeignKey(EventEntity::class, ["id"], ["eventId"], onDelete = ForeignKey.CASCADE)],
+)
+data class VenueMapDownloadEntity(@PrimaryKey val eventId: String, val url: String, val geoJson: String, val downloadedAt: Instant)
 
 @Entity(tableName = "tags")
 data class TagEntity(
@@ -120,6 +128,9 @@ data class HiddenCalendarEventEntity(@PrimaryKey val source: EventSource, val ti
 
 @Entity(tableName = "periods", indices = [Index("startsAt"), Index("endsAt")])
 data class PeriodEntity(@PrimaryKey val id: String, val label: String, val start: PartialDate, val end: PartialDate, val startsAt: Instant, val endsAt: Instant)
+
+@Entity(tableName = "followed_stores")
+data class FollowedStoreEntity(@PrimaryKey val url: String)
 
 @Entity(tableName = "sync_store")
 data class SyncStoreEntity(

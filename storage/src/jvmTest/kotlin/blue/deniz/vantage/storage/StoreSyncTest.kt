@@ -4,10 +4,13 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import blue.deniz.vantage.core.EventFetcher
 import blue.deniz.vantage.core.EventResolver
+import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.FolioClient
 import blue.deniz.vantage.core.SmallsyncClient
+import blue.deniz.vantage.core.ResolvedEvent
 import blue.deniz.vantage.core.SmallsyncException
+import blue.deniz.vantage.core.SubscribedCalendar
 import blue.deniz.vantage.core.patched
 import directory.evnt.OpenEvnt
 import io.ktor.client.HttpClient
@@ -178,6 +181,25 @@ class StoreSyncTest {
     }
 
     @Test
+    fun componentsVantageDoesNotKnowSurviveSyncingAndEditingOnBothDevices() = runTest {
+        val original = Json.parseToJsonElement(EVENT_WITH_UNKNOWN_COMPONENTS)
+        val id = phone.store.addLocal(OpenEvnt.parse(original))
+        phone.sync.connect(STORE, TOKEN)
+        laptop.sync.connect(STORE, TOKEN)
+
+        val received = laptop.store.find(id)!!.data!!
+        assertEquals(unknownComponentsIn(original), unknownComponentsIn(received.toJson()))
+
+        laptop.store.saveEdited(id, received.copy(name = mapOf("en" to "Renamed on the laptop")))
+        laptop.sync.sync()
+        phone.sync.sync()
+
+        val returned = phone.store.find(id)!!.data!!
+        assertEquals("Renamed on the laptop", returned.name["en"])
+        assertEquals(unknownComponentsIn(original), unknownComponentsIn(returned.toJson()))
+    }
+
+    @Test
     fun aRemoteEventIsFetchedByTheDeviceThatReceivesIt() = runTest {
         phone.store.addFromLink(WEB_EVENT)
         phone.sync.connect(STORE, TOKEN)
@@ -328,5 +350,66 @@ class StoreSyncTest {
         laptop.sync.connect(STORE, TOKEN)
         assertEquals(CredentialSecret.Login("deniz", "pw"), laptop.database.credentials().all().single().secret)
         assertEquals("login", server.valueOf(VantageRecordTypes.CREDENTIAL, "c1")!!.jsonObject["secret"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+    }
+
+    private fun partyAsFollowedEvent() =
+        FollowedEvent(WEB_EVENT, ResolvedEvent(source = EventSource.Http(WEB_EVENT), format = EventFormat.OpenEvnt, data = OpenEvnt.parse(Json.parseToJsonElement(server.webEvent))))
+
+    @Test
+    fun aFollowedStoreReachesTheOtherDeviceAndUnfollowingDoesToo() = runTest {
+        val follow = SubscribedCalendar.Store("https://protocal.test/calendars/abc/")
+        phone.store.followStore(follow)
+        phone.sync.connect(STORE, TOKEN)
+        laptop.sync.connect(STORE, TOKEN)
+        assertEquals(listOf(follow), laptop.store.followedStores())
+        assertEquals(listOf(follow.url), server.ids(VantageRecordTypes.FOLLOW))
+
+        laptop.store.forgetCalendar(follow)
+        laptop.sync.sync()
+        phone.sync.sync()
+        assertEquals(emptyList(), phone.store.followedStores())
+        assertEquals(emptyList(), server.ids(VantageRecordTypes.FOLLOW))
+    }
+
+    @Test
+    fun hidingAFollowedEventHidesItOnTheOtherDeviceToo() = runTest {
+        val follow = SubscribedCalendar.Store("https://protocal.test/calendars/abc/")
+        val party = listOf(partyAsFollowedEvent())
+        for (device in listOf(phone, laptop)) {
+            device.store.followStore(follow)
+            device.store.syncFollowedStore(follow, party, emptySet())
+        }
+        phone.store.remove(assertNotNull(phone.store.findStoredCopyId(ResolvedEvent(source = EventSource.Calendar(follow, WEB_EVENT)))))
+        phone.sync.connect(STORE, TOKEN)
+        laptop.sync.connect(STORE, TOKEN)
+
+        assertEquals(emptyList(), laptop.names())
+        assertEquals(listOf("Party"), laptop.store.observeHiddenCalendarEvents().first().map { it.title })
+        assertEquals(emptyList(), server.ids(VantageRecordTypes.EVENT))
+
+        laptop.store.unhideCalendarEvent(EventSource.Calendar(follow, WEB_EVENT))
+        laptop.sync.sync()
+        phone.sync.sync()
+        assertEquals(emptyList(), phone.store.observeHiddenCalendarEvents().first())
+    }
+
+    @Test
+    fun twoDevicesThatAddedTheSameLinkEndWithOneEventHoldingBothTags() = runTest {
+        phone.store.addFromLink(WEB_EVENT)
+        laptop.store.addFromLink(WEB_EVENT)
+        phone.store.tagEvent(phone.store.observeList().first().single().id!!, phone.store.addTag("Phone tag"))
+        laptop.store.tagEvent(laptop.store.observeList().first().single().id!!, laptop.store.addTag("Laptop tag"))
+
+        phone.sync.connect(STORE, TOKEN)
+        laptop.sync.connect(STORE, TOKEN)
+        phone.sync.sync()
+        laptop.sync.sync()
+        phone.sync.sync()
+
+        for (device in listOf(phone, laptop)) {
+            assertEquals(listOf("Party"), device.names())
+            assertEquals(setOf("Phone tag", "Laptop tag"), device.store.observeTagsOf(device.store.observeList().first().single().id!!).first().map { it.name }.toSet())
+        }
+        assertEquals(1, server.ids(VantageRecordTypes.EVENT).size)
     }
 }

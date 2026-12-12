@@ -20,11 +20,13 @@ import androidx.room3.RoomDatabaseConstructor
         MarkerEntity::class,
         PeriodEntity::class,
         HiddenCalendarEventEntity::class,
+        FollowedStoreEntity::class,
         SyncStoreEntity::class,
         SyncedRecordEntity::class,
         PendingUploadEntity::class,
+        VenueMapDownloadEntity::class,
     ],
-    version = 11,
+    version = 13,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -35,6 +37,7 @@ import androidx.room3.RoomDatabaseConstructor
         AutoMigration(from = 8, to = 9),
         AutoMigration(from = 9, to = 10, spec = RebuildEventTimeRanges::class),
         AutoMigration(from = 10, to = 11),
+        AutoMigration(from = 12, to = 13),
     ],
 )
 @ColumnTypeConverters(ColumnConverters::class)
@@ -52,9 +55,13 @@ abstract class VantageDatabase : RoomDatabase() {
 
     abstract fun hiddenCalendarEvents(): HiddenCalendarEventDao
 
+    abstract fun followedStores(): FollowedStoreDao
+
     abstract fun sync(): SyncDao
 
     abstract fun pendingUploads(): PendingUploadDao
+
+    abstract fun venueMapDownloads(): VenueMapDownloadDao
 }
 
 @Suppress("KotlinNoActualForExpect")

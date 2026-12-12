@@ -1,6 +1,7 @@
 package blue.deniz.vantage.storage
 
 import androidx.room3.Room
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import blue.deniz.vantage.core.EventFormat
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class DatabaseMigrationTest {
@@ -68,7 +70,7 @@ class DatabaseMigrationTest {
                 close()
             }
             val database = Room.databaseBuilder<VantageDatabase>(file.path)
-                .addMigrations(MoveFolioEditTokensToCredentials)
+                .addMigrations(MoveFolioEditTokensToCredentials, AddEventDocumentUriAndFollowedStores)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -90,7 +92,7 @@ class DatabaseMigrationTest {
                 close()
             }
             val database = Room.databaseBuilder<VantageDatabase>(file.path)
-                .addMigrations(MoveFolioEditTokensToCredentials)
+                .addMigrations(MoveFolioEditTokensToCredentials, AddEventDocumentUriAndFollowedStores)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -112,7 +114,7 @@ class DatabaseMigrationTest {
                 close()
             }
             val database = Room.databaseBuilder<VantageDatabase>(file.path)
-                .addMigrations(MoveFolioEditTokensToCredentials)
+                .addMigrations(MoveFolioEditTokensToCredentials, AddEventDocumentUriAndFollowedStores)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -140,7 +142,7 @@ class DatabaseMigrationTest {
                 close()
             }
             val database = Room.databaseBuilder<VantageDatabase>(file.path)
-                .addMigrations(MoveFolioEditTokensToCredentials)
+                .addMigrations(MoveFolioEditTokensToCredentials, AddEventDocumentUriAndFollowedStores)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
@@ -157,12 +159,107 @@ class DatabaseMigrationTest {
         try {
             createFirstVersion(file.path)
             val database = Room.databaseBuilder<VantageDatabase>(file.path)
-                .addMigrations(MoveFolioEditTokensToCredentials)
+                .addMigrations(MoveFolioEditTokensToCredentials, AddEventDocumentUriAndFollowedStores)
                 .setDriver(BundledSQLiteDriver())
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
             assertEquals(listOf("Anime"), database.tags().observeAll().first().map { it.name })
             assertEquals(emptyList(), database.events().observeSeenAndCurrentEvents().first())
+            database.close()
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun documentWithId(id: String, name: String) =
+        OpenEvnt(id = id, name = mapOf("en" to name), occurrences = listOf(Occurrence(start = day(10))))
+
+    private fun SQLiteConnection.insertEvent(id: String, source: EventSource, createdAt: Long, document: OpenEvnt, vararg tags: String) {
+        execSQL("INSERT INTO events (id, source, format, createdAt) VALUES (${id.quoted()}, ${ColumnConverters.sourceToJson(source).quoted()}, ${ColumnConverters.formatToName(EventFormat.OpenEvnt).quoted()}, $createdAt)")
+        execSQL("INSERT INTO event_cache (eventId, data, revision) VALUES (${id.quoted()}, ${ColumnConverters.eventToJson(document).quoted()}, ${ColumnConverters.revisionToJson(Revision()).quoted()})")
+        for (tag in tags) execSQL("INSERT OR IGNORE INTO tags (id, name, color, updatedAt) VALUES (${tag.quoted()}, ${tag.quoted()}, NULL, 0)")
+        for (tag in tags) execSQL("INSERT INTO event_tags (eventId, tagId) VALUES (${id.quoted()}, ${tag.quoted()})")
+    }
+
+    private fun migratedFrom(path: String): VantageDatabase = Room.databaseBuilder<VantageDatabase>(path)
+        .addMigrations(MoveFolioEditTokensToCredentials, AddEventDocumentUriAndFollowedStores)
+        .setDriver(BundledSQLiteDriver())
+        .setQueryCoroutineContext(Dispatchers.IO)
+        .build()
+
+    @Test
+    fun movingToVersionTwelveMergesTwoEventsFromTheSameUrl() = runTest {
+        val file = File.createTempFile("vantage-v11", ".db").apply { delete() }
+        val url = "https://example.com/picnic.evnt.json"
+        val document = documentWithId(url, "Picnic")
+        try {
+            createVersion(11, file.path)
+            BundledSQLiteDriver().open(file.path).apply {
+                insertEvent("newer", EventSource.Http(url), 2000, document, "Outdoors")
+                insertEvent("older", EventSource.Http(url), 1000, document, "Friends")
+                insertEvent("other", EventSource.Http("https://example.com/other.evnt.json"), 3000, documentWithId("https://example.com/other.evnt.json", "Other"), "Friends")
+                close()
+            }
+            val database = migratedFrom(file.path)
+            assertEquals(setOf("older", "other"), database.events().allEvents().map { it.event.id }.toSet())
+            assertEquals(setOf("Friends", "Outdoors"), database.tags().observeTagsOf("older").first().map { it.name }.toSet())
+            assertEquals(url, database.events().findEvent("older")?.event?.documentUri)
+            assertNull(database.events().findEvent("newer"))
+            database.close()
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun movingToVersionTwelveMergesEventsThatClaimTheSameIdOnTheirOwnSite() = runTest {
+        val file = File.createTempFile("vantage-v11", ".db").apply { delete() }
+        val id = "https://example.com/events/1"
+        val document = documentWithId(id, "Picnic")
+        try {
+            createVersion(11, file.path)
+            BundledSQLiteDriver().open(file.path).apply {
+                insertEvent("feed", EventSource.Http("https://example.com/events/1?from=feed"), 1000, document, "Outdoors")
+                insertEvent("direct", EventSource.Http("https://example.com/events/1.evnt.json"), 2000, document, "Friends")
+                insertEvent("mirror", EventSource.Http("https://mirror.example/events/1.evnt.json"), 3000, document, "Mirrored")
+                close()
+            }
+            val database = migratedFrom(file.path)
+            assertEquals(setOf("feed", "mirror"), database.events().allEvents().map { it.event.id }.toSet())
+            assertEquals(setOf("Friends", "Outdoors"), database.tags().observeTagsOf("feed").first().map { it.name }.toSet())
+            assertEquals(setOf("Mirrored"), database.tags().observeTagsOf("mirror").first().map { it.name }.toSet())
+            database.close()
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun movingToVersionThirteenKeepsEventsAndStartsStoringVenueMaps() = runTest {
+        val file = File.createTempFile("vantage-v12", ".db").apply { delete() }
+        val url = "https://example.com/picnic.evnt.json"
+        val followed = "https://example.com/calendars/friends/"
+        val mapUrl = "https://example.com/venue.geojson"
+        try {
+            createVersion(12, file.path)
+            BundledSQLiteDriver().open(file.path).apply {
+                insertEvent("web", EventSource.Http(url), 1000, documentWithId(url, "Picnic"), "Friends")
+                insertEvent("own", EventSource.Local(), 2000, documentWithId("urn:uuid:own", "Dinner"))
+                execSQL("UPDATE events SET documentUri = ${url.quoted()} WHERE id = 'web'")
+                execSQL("INSERT INTO followed_stores (url) VALUES (${followed.quoted()})")
+                close()
+            }
+            val database = migratedFrom(file.path)
+            assertEquals(
+                mapOf("web" to "Picnic", "own" to "Dinner"),
+                database.events().allEvents().associate { it.event.id to it.cache?.data?.name?.get("en") },
+            )
+            assertEquals(url, database.events().findEvent("web")?.event?.documentUri)
+            assertEquals(listOf("Friends"), database.tags().observeTagsOf("web").first().map { it.name })
+            assertEquals(listOf(followed), database.followedStores().all().map { it.url })
+            val download = VenueMapDownloadEntity("web", mapUrl, "{}", Instant.fromEpochMilliseconds(3000))
+            database.venueMapDownloads().upsert(download)
+            assertEquals(download, database.venueMapDownloads().findNewestFrom(mapUrl))
             database.close()
         } finally {
             file.delete()

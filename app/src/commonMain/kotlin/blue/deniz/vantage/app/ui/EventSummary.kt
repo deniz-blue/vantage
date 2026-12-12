@@ -65,8 +65,11 @@ fun OpenEvnt.summaryLines(
     if (overflow > 0) add(SummaryLine(SummaryLineKind.Date, "+$overflow more"))
 }
 
+fun Venue.translatedName(preferredLanguages: List<String>): String? =
+    name.takeIf { it.hasText() }?.translate(preferredLanguages)
+
 fun Venue.displayName(preferredLanguages: List<String>): String? =
-    name.takeIf { it.hasText() }?.translate(preferredLanguages) ?: address
+    translatedName(preferredLanguages) ?: address
 
 private val Venue.flag: String get() = countryCode?.let(Countries::flagOf).orEmpty()
 
@@ -79,7 +82,7 @@ fun Venue.addressLineWithFlag(preferredLanguages: List<String>): String? =
 
 fun OpenEvnt.venueLine(preferredLanguages: List<String>): String? {
     val venue = venue ?: return null
-    return venue.name.takeIf { it.hasText() }?.translate(preferredLanguages) ?: venue.addressLine(preferredLanguages) ?: "Unnamed Place"
+    return venue.translatedName(preferredLanguages) ?: venue.addressLine(preferredLanguages) ?: "Unnamed Place"
 }
 
 data class LinkText(val headline: String, val supporting: String?) {

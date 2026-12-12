@@ -282,6 +282,14 @@ fun ShareChoices(state: AppState, event: ResolvedEvent, link: String, onShare: (
 
 @Composable
 fun CopyMenuItem(label: String, supportingText: String? = null, text: () -> String) {
+    val feedback = rememberCopyFeedback(label)
+    ActionButton(feedback.label, feedback.icon, supportingText = supportingText) { feedback.copy(text()) }
+}
+
+class CopyFeedback(val label: String, val icon: ImageVector, val copy: (String) -> Unit)
+
+@Composable
+fun rememberCopyFeedback(label: String): CopyFeedback {
     val copy = rememberCopyText()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -290,8 +298,8 @@ fun CopyMenuItem(label: String, supportingText: String? = null, text: () -> Stri
             copied = false
         }
     }
-    ActionButton(if (copied) "Copied!" else label, if (copied) AppIcons.Check else AppIcons.Copy, supportingText = supportingText) {
-        copy(text())
+    return CopyFeedback(if (copied) "Copied!" else label, if (copied) AppIcons.Check else AppIcons.Copy) { text ->
+        copy(text)
         copied = true
     }
 }
