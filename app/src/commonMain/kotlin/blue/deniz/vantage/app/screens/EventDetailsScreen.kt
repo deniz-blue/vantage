@@ -104,7 +104,9 @@ import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.isEditableHere
 import blue.deniz.vantage.core.EventsLink
+import blue.deniz.vantage.core.DiscordOrganizers
 import blue.deniz.vantage.core.DiscordResolved
+import blue.deniz.vantage.core.DiscordThreadLink
 import blue.deniz.vantage.core.DiscordTime
 import blue.deniz.vantage.core.Markdown
 import blue.deniz.vantage.core.MarkdownBlock
@@ -532,6 +534,8 @@ private fun EventPageBody(
             importAction()
         }
         val links = data?.components.orEmpty().filterIsInstance<Component.Link>()
+        val organizers = remember(data) { DiscordOrganizers.of(data?.components.orEmpty()) }
+        val discordThread = remember(data) { DiscordThreadLink.of(data?.components.orEmpty()) }
         val related = rememberRelatedEvents(state, event)
         val thumbnails = if (data?.shownSplashMedia() != null) gallery.drop(1) else gallery
         val galleryRow = @Composable {
@@ -556,7 +560,9 @@ private fun EventPageBody(
             Row {
                 Column(Modifier.weight(2f)) {
                     whenAndWhere()
+                    OrganizerSection(organizers)
                     data?.let { Description(it, preferredLanguages, formatting, now, onOpenLinkActions) }
+                    DiscordThreadButton(discordThread) { onOpenLinkActions(it, null) }
                     galleryRow()
                 }
                 Column(Modifier.weight(1f)) {
@@ -567,7 +573,9 @@ private fun EventPageBody(
             }
         } else {
             whenAndWhere()
+            OrganizerSection(organizers)
             data?.let { Description(it, preferredLanguages, formatting, now, onOpenLinkActions) }
+            DiscordThreadButton(discordThread) { onOpenLinkActions(it, null) }
             galleryRow()
             RelatedSection(state, related)
             LinkSection(links, preferredLanguages, onOpenLinkActions)

@@ -22,6 +22,7 @@ import blue.deniz.vantage.ui.Icon
 import blue.deniz.vantage.ui.ListSection
 import blue.deniz.vantage.ui.SectionTitle
 import blue.deniz.vantage.ui.Spacing
+import blue.deniz.vantage.core.DiscordThreadLink
 import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.SubscribedCalendar
@@ -33,7 +34,9 @@ import kotlinx.datetime.toLocalDateTime
 internal fun DataSection(event: ResolvedEvent, formatting: EventFormatting, onOpenLinkActions: (url: String, title: String?) -> Unit, atColumnTop: Boolean = false) {
     val uriHandler = LocalUriHandler.current
     val updatedAt = event.updatedAt?.toLocalDateTime(formatting.timeZone)
-    val sources = event.data?.components.orEmpty().filterIsInstance<Component.Source>()
+    val components = event.data?.components.orEmpty()
+    val threadUrl = DiscordThreadLink.of(components)?.url
+    val sources = components.filterIsInstance<Component.Source>().filter { it.url != threadUrl }
     SectionTitle("Data", Modifier.padding(start = Spacing.md, end = Spacing.md, top = (if (atColumnTop) 0.dp else Spacing.md) + Spacing.sm, bottom = Spacing.xs))
     Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         DataLine(event.source.icon, "Source", sourceLabelOf(event.source))
