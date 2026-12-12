@@ -88,6 +88,7 @@ import blue.deniz.vantage.app.ui.EventFormatting
 import blue.deniz.vantage.ui.IconButton
 import blue.deniz.vantage.ui.IconSize
 import blue.deniz.vantage.ui.ListSection
+import blue.deniz.vantage.app.ui.LocalMarkdownTimeText
 import blue.deniz.vantage.app.ui.MarkdownView
 import blue.deniz.vantage.ui.ScreenHeader
 import blue.deniz.vantage.ui.SectionTitle
@@ -103,8 +104,11 @@ import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.isEditableHere
 import blue.deniz.vantage.core.EventsLink
+import blue.deniz.vantage.core.DiscordResolved
+import blue.deniz.vantage.core.DiscordTime
 import blue.deniz.vantage.core.Markdown
 import blue.deniz.vantage.core.MarkdownBlock
+import blue.deniz.vantage.core.MarkdownEmbed
 import blue.deniz.vantage.core.ResolvedEvent
 import directory.evnt.Component
 import directory.evnt.Media
@@ -552,7 +556,7 @@ private fun EventPageBody(
             Row {
                 Column(Modifier.weight(2f)) {
                     whenAndWhere()
-                    data?.let { Description(it, preferredLanguages, onOpenLinkActions) }
+                    data?.let { Description(it, preferredLanguages, formatting, now, onOpenLinkActions) }
                     galleryRow()
                 }
                 Column(Modifier.weight(1f)) {
@@ -563,7 +567,7 @@ private fun EventPageBody(
             }
         } else {
             whenAndWhere()
-            data?.let { Description(it, preferredLanguages, onOpenLinkActions) }
+            data?.let { Description(it, preferredLanguages, formatting, now, onOpenLinkActions) }
             galleryRow()
             RelatedSection(state, related)
             LinkSection(links, preferredLanguages, onOpenLinkActions)
@@ -619,28 +623,40 @@ private sealed interface DescriptionText {
     data class Formatted(val blocks: List<MarkdownBlock>) : DescriptionText
 }
 
-private fun OpenEvnt.descriptionTexts(preferredLanguages: List<String>) = components.orEmpty().mapNotNull { component ->
-    when (component) {
-        is Component.PlainText -> component.content.translate(preferredLanguages).takeIf { it.isNotBlank() }?.let(DescriptionText::Plain)
-        is Component.MarkdownText -> Markdown.parse(component.content.translate(preferredLanguages)).takeIf { it.isNotEmpty() }?.let(DescriptionText::Formatted)
-        else -> null
+private fun OpenEvnt.descriptionTexts(preferredLanguages: List<String>): List<DescriptionText> {
+    val resolved = DiscordResolved.of(components.orEmpty())
+    return components.orEmpty().mapNotNull { component ->
+        when (component) {
+            is Component.PlainText -> component.content.translate(preferredLanguages).takeIf { it.isNotBlank() }?.let(DescriptionText::Plain)
+            is Component.MarkdownText -> Markdown.parse(component.content.translate(preferredLanguages), component.flavor, resolved).takeIf { it.isNotEmpty() }?.let(DescriptionText::Formatted)
+            else -> null
+        }
     }
 }
 
 @Composable
-private fun Description(data: OpenEvnt, preferredLanguages: List<String>, onOpenLinkActions: (url: String, title: String?) -> Unit) {
+private fun Description(
+    data: OpenEvnt,
+    preferredLanguages: List<String>,
+    formatting: EventFormatting,
+    now: Instant,
+    onOpenLinkActions: (url: String, title: String?) -> Unit,
+) {
     val uriHandler = LocalUriHandler.current
     val texts = remember(data, preferredLanguages) { data.descriptionTexts(preferredLanguages) }
     val languages = remember(data) { data.heldInLanguages() }
     if (texts.isEmpty() && languages.isEmpty()) return
+    val timeText = remember(formatting.timeZone, now) { { time: MarkdownEmbed.Time -> DiscordTime.format(time.seconds, time.style, formatting.timeZone, now) } }
     SectionLabel("About")
     SelectionContainer {
-        Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            for (text in texts) when (text) {
-                is DescriptionText.Plain -> Text(text.text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                is DescriptionText.Formatted -> MarkdownView(text.blocks, onLinkClick = { url, _ -> uriHandler.openUri(url) }, onLinkLongPress = onOpenLinkActions)
+        CompositionLocalProvider(LocalMarkdownTimeText provides timeText) {
+            Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                for (text in texts) when (text) {
+                    is DescriptionText.Plain -> Text(text.text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    is DescriptionText.Formatted -> MarkdownView(text.blocks, onLinkClick = { url, _ -> uriHandler.openUri(url) }, onLinkLongPress = onOpenLinkActions)
+                }
+                if (languages.isNotEmpty()) HeldInLanguagesLine(languages)
             }
-            if (languages.isNotEmpty()) HeldInLanguagesLine(languages)
         }
     }
 }

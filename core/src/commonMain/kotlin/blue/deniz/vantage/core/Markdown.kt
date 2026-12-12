@@ -14,9 +14,12 @@ data class MarkdownSpan(
     val italic: Boolean = false,
     val code: Boolean = false,
     val strikethrough: Boolean = false,
+    val underline: Boolean = false,
     val link: String? = null,
+    val spoiler: Int? = null,
+    val embed: MarkdownEmbed? = null,
 ) {
-    fun hasSameStyle(other: MarkdownSpan) = copy(text = "") == other.copy(text = "")
+    fun hasSameStyle(other: MarkdownSpan) = embed == null && other.embed == null && copy(text = "") == other.copy(text = "")
 }
 
 data class MarkdownListItem(val blocks: List<MarkdownBlock>, val checked: Boolean? = null)
@@ -24,6 +27,7 @@ data class MarkdownListItem(val blocks: List<MarkdownBlock>, val checked: Boolea
 sealed interface MarkdownBlock {
     data class Paragraph(val spans: List<MarkdownSpan>) : MarkdownBlock
     data class Heading(val level: Int, val spans: List<MarkdownSpan>) : MarkdownBlock
+    data class Subtext(val spans: List<MarkdownSpan>) : MarkdownBlock
     data class BulletList(val items: List<MarkdownListItem>) : MarkdownBlock
     data class NumberedList(val start: Int, val items: List<MarkdownListItem>) : MarkdownBlock
     data class Quote(val blocks: List<MarkdownBlock>) : MarkdownBlock
@@ -33,9 +37,14 @@ sealed interface MarkdownBlock {
 }
 
 object Markdown {
-    fun parse(text: String): List<MarkdownBlock> {
+    const val DISCORD_FLAVOR = "discord"
+
+    fun parse(text: String, flavor: String? = null, resolved: DiscordResolved? = null): List<MarkdownBlock> =
+        if (flavor == DISCORD_FLAVOR) DiscordMarkdown.parse(text, resolved) else parseWithParser(text, discord = false)
+
+    internal fun parseWithParser(text: String, discord: Boolean): List<MarkdownBlock> {
         val root = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(text)
-        return MarkdownTreeReader(text).blocksOf(root)
+        return MarkdownTreeReader(text, discord).blocksOf(root)
     }
 }
 
@@ -46,11 +55,12 @@ internal val HEADING_LEVELS = mapOf(
 )
 private val EMPHASIS_MARKERS = setOf(Token.EMPH, GfmToken.TILDE)
 private val ESCAPED_PUNCTUATION = Regex("""\\([!-/:-@\[-`{-~])""")
+private const val MIN_AUTOLINK_SCHEME_LENGTH = 2
 private val HTML_TAG = Regex("<[^>]*>")
 private val NAMED_ENTITIES = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to "\u00A0")
 private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]+);")
 
-private class MarkdownTreeReader(private val source: String) {
+private class MarkdownTreeReader(private val source: String, private val discord: Boolean) {
     private val definitions = mutableMapOf<String, String>()
 
     fun blocksOf(root: ASTNode): List<MarkdownBlock> {
@@ -113,7 +123,10 @@ private class MarkdownTreeReader(private val source: String) {
 
     private fun inline(node: ASTNode, style: MarkdownSpan): List<MarkdownSpan> = when (node.type) {
         Element.EMPH -> spans(node.children.withoutMarkers(), style.copy(italic = true))
-        Element.STRONG -> spans(node.children.withoutMarkers(), style.copy(bold = true))
+        Element.STRONG -> {
+            val underlined = discord && source.startsWith("__", node.startOffset)
+            spans(node.children.withoutMarkers(), if (underlined) style.copy(underline = true) else style.copy(bold = true))
+        }
         GfmElement.STRIKETHROUGH -> spans(node.children.withoutMarkers(), style.copy(strikethrough = true))
         Element.CODE_SPAN -> listOf(style.copy(text = codeSpanText(node), code = true))
         Element.INLINE_LINK -> linked(node, node.child(Element.LINK_DESTINATION)?.let(::destinationOf), style)
@@ -123,16 +136,18 @@ private class MarkdownTreeReader(private val source: String) {
         }
         Element.IMAGE -> node.child(Element.INLINE_LINK)?.let { link ->
             val destination = link.child(Element.LINK_DESTINATION)?.let(::destinationOf)
-            linked(link, destination, style).ifEmpty { listOf(style.copy(text = "Image", link = destination)) }
+            val shown = linked(link, destination, style).ifEmpty { listOf(style.copy(text = "Image", link = destination)) }
+            if (discord) listOf(style.copy(text = "!")) + shown else shown
         }.orEmpty()
-        Element.AUTOLINK -> node.child(Token.AUTOLINK)?.let(::textOf)?.let { listOf(style.copy(text = it, link = it)) }.orEmpty()
+        Element.AUTOLINK -> if (discord && textOf(node).removeSurrounding("<", ">").substringBefore(':').length < MIN_AUTOLINK_SCHEME_LENGTH) listOf(style.copy(text = textOf(node))) else node.child(Token.AUTOLINK)?.let(::textOf)?.let { listOf(style.copy(text = it, link = it)) }.orEmpty()
         GfmToken.GFM_AUTOLINK -> textOf(node).let { listOf(style.copy(text = it, link = if ("://" in it) it else "https://$it")) }
         Token.EMAIL_AUTOLINK -> textOf(node).removeSurrounding("<", ">").let { listOf(style.copy(text = it, link = "mailto:$it")) }
         Token.WHITE_SPACE -> listOf(style.copy(text = " "))
         Token.EOL -> listOf(style.copy(text = "\n"))
         Token.ESCAPED_BACKTICKS -> listOf(style.copy(text = textOf(node).replace("\\", "")))
-        Token.HTML_TAG, Token.HARD_LINE_BREAK, Token.BLOCK_QUOTE, GfmToken.CHECK_BOX -> emptyList()
-        Token.TEXT -> listOf(style.copy(text = unescaped(textOf(node))))
+        Token.HTML_TAG -> if (discord) listOf(style.copy(text = textOf(node))) else emptyList()
+        Token.HARD_LINE_BREAK, Token.BLOCK_QUOTE, GfmToken.CHECK_BOX -> emptyList()
+        Token.TEXT -> listOf(style.copy(text = unescaped(textOf(node), keepEscapedPipes = discord)))
         else -> if (node.children.isEmpty()) listOf(style.copy(text = textOf(node))) else node.children.flatMap { inline(it, style) }
     }
 
@@ -161,7 +176,7 @@ private fun List<ASTNode>.withoutMarkers() = dropWhile { it.type in EMPHASIS_MAR
 
 private fun String.removeIndent(): String = removePrefix(take(4).takeWhile { it == ' ' }).removePrefix("\t")
 
-private fun List<MarkdownSpan>.merged(): List<MarkdownSpan> = fold(emptyList()) { merged, next ->
+internal fun List<MarkdownSpan>.merged(): List<MarkdownSpan> = fold(emptyList()) { merged, next ->
     val last = merged.lastOrNull()
     val afterSpace = last != null && !next.code && (last.text.endsWith(' ') || last.text.endsWith('\n'))
     val span = if (afterSpace) next.copy(text = next.text.trimStart(' ')) else next
@@ -181,8 +196,8 @@ private fun List<MarkdownSpan>.trimmed(): List<MarkdownSpan> {
     return edited.filter { it.text.isNotEmpty() }
 }
 
-private fun unescaped(text: String): String = text
-    .replace(ESCAPED_PUNCTUATION) { it.groupValues[1] }
+private fun unescaped(text: String, keepEscapedPipes: Boolean = false): String = text
+    .replace(ESCAPED_PUNCTUATION) { if (keepEscapedPipes && it.groupValues[1] == "|") ESCAPED_PIPE else it.groupValues[1] }
     .replace(ENTITY) { match ->
         val name = match.groupValues[1]
         when {

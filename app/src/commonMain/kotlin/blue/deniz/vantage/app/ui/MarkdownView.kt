@@ -46,13 +46,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -73,6 +68,9 @@ private val TABLE_CELL_HORIZONTAL_PADDING = 12.dp
 private val TABLE_LINE_WIDTH = 1.dp
 private val TABLE_WIDEST_SCROLLED_COLUMN = 240.dp
 private val SPACE_AFTER_NUMBER = Regex("(?<=\\d) (?=\\S)")
+private const val SPOILER_TAG = "spoiler:"
+private const val SUBTEXT_ALPHA = 0.7f
+private const val SPOILER_HIDDEN_ALPHA = 0.45f
 
 private class MarkdownLinkActions(
     val onClick: (url: String, text: String) -> Unit,
@@ -114,6 +112,7 @@ private fun MarkdownBlockView(block: MarkdownBlock, links: MarkdownLinkActions, 
             MaterialTheme.colorScheme.onSurface,
             Modifier.padding(top = Spacing.xs),
         )
+        is MarkdownBlock.Subtext -> SpansText(block.spans, links, typography.bodySmall, color.copy(alpha = SUBTEXT_ALPHA))
         is MarkdownBlock.BulletList -> ListItems(block.items, links, color) { _, item ->
             when (item.checked) {
                 null -> ListMarkerText("•", color)
@@ -260,9 +259,21 @@ private fun TableLayout(columnCount: Int, fitWidth: Int, modifier: Modifier, con
 
 @Composable
 private fun SpansText(spans: List<MarkdownSpan>, links: MarkdownLinkActions, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    val linkStyle = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
-    val codeBackground = MaterialTheme.colorScheme.surfaceContainerHigh
-    val text = remember(spans, linkStyle, codeBackground, links) { annotatedSpans(spans, linkStyle, codeBackground, links.onClick) }
+    val colors = MaterialTheme.colorScheme
+    val timeText = LocalMarkdownTimeText.current
+    var failedEmoji by remember(spans) { mutableStateOf(emptySet<String>()) }
+    val spoilers = rememberSpoilerReveal(spans)
+    val look = SpanLook(
+        link = TextLinkStyles(SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline)),
+        textColor = color,
+        codeBackground = colors.surfaceContainerHigh,
+        hiddenSpoilerBackground = colors.onSurfaceVariant.copy(alpha = SPOILER_HIDDEN_ALPHA),
+        timeText = timeText,
+        failedEmoji = failedEmoji,
+        spoilerProgress = spoilers.values,
+    )
+    val text = remember(spans, look, links) { annotatedSpans(spans, look, links.onClick, spoilers::reveal, SPOILER_TAG) }
+    val emoji = remember(spans) { emojiInlineContent(spans) { failedEmoji = failedEmoji + it } }
     val onLongPress = links.onLongPress
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val haptics = LocalHapticFeedback.current
@@ -274,7 +285,7 @@ private fun SpansText(spans: List<MarkdownSpan>, links: MarkdownLinkActions, sty
             }
         }
     } else Modifier
-    MaterialText(text, modifier.then(longPress), color = color, style = style, onTextLayout = { layout = it })
+    MaterialText(text, modifier.then(longPress), color = color, style = style, inlineContent = emoji, onTextLayout = { layout = it })
 }
 
 private suspend fun PointerInputScope.detectLinkLongPress(
@@ -285,7 +296,7 @@ private suspend fun PointerInputScope.detectLinkLongPress(
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val link = layout()?.linkAt(text, down.position) ?: return@awaitEachGesture
-        val url = (link.item as? LinkAnnotation.Clickable)?.tag ?: return@awaitEachGesture
+        val url = (link.item as? LinkAnnotation.Clickable)?.tag?.takeUnless { it.startsWith(SPOILER_TAG) } ?: return@awaitEachGesture
         val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitReleaseOrSlop(down) }
         if (endedEarly != null) return@awaitEachGesture
         onLongPress(url, text.substring(link.start, link.end))
@@ -308,36 +319,3 @@ private fun TextLayoutResult.linkAt(text: AnnotatedString, position: Offset): An
     val char = listOf(offset, offset - 1).firstOrNull { it in text.indices && getBoundingBox(it).contains(position) } ?: return null
     return text.getLinkAnnotations(char, char + 1).firstOrNull()
 }
-
-private fun annotatedSpans(
-    spans: List<MarkdownSpan>,
-    linkStyle: TextLinkStyles,
-    codeBackground: Color,
-    onLinkClick: (url: String, text: String) -> Unit,
-): AnnotatedString = buildAnnotatedString {
-    fun appendStyled(span: MarkdownSpan) {
-        val style = SpanStyle(
-            fontWeight = FontWeight.Bold.takeIf { span.bold },
-            fontStyle = FontStyle.Italic.takeIf { span.italic },
-            fontFamily = FontFamily.Monospace.takeIf { span.code },
-            background = if (span.code) codeBackground else Color.Unspecified,
-            textDecoration = TextDecoration.LineThrough.takeIf { span.strikethrough },
-        )
-        withStyle(style) { append(span.text) }
-    }
-    var start = 0
-    while (start < spans.size) {
-        val link = spans[start].link
-        var end = start + 1
-        if (link != null) while (end < spans.size && spans[end].link == link) end++
-        val run = spans.subList(start, end)
-        if (link == null) {
-            appendStyled(run.single())
-        } else {
-            val linkText = run.joinToString("") { it.text }
-            withLink(LinkAnnotation.Clickable(link, linkStyle) { onLinkClick(link, linkText) }) { run.forEach(::appendStyled) }
-        }
-        start = end
-    }
-}
-
