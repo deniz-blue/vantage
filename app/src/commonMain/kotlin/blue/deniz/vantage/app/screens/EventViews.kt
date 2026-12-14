@@ -83,10 +83,12 @@ import blue.deniz.vantage.core.EventQuery
 import blue.deniz.vantage.core.ResolvedEvent
 import blue.deniz.vantage.core.TimeFilter
 import blue.deniz.vantage.core.toQuery
+import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDate
 
 private val DAY_LINE_GUTTER = 12.dp
 private const val DAY_DOT_ALPHA = 0.6f
+private const val MARK_SCROLL_SETTLE_MILLIS = 300L
 
 @Composable
 fun EventsViewContent(
@@ -203,23 +205,25 @@ private fun EventListView(
         }
         val stopIndex = agenda.upcomingStartRow
         SideEffect { scrollStop.stopIndex = stopIndex }
-        val markerToShow = state.markerToShowInList.takeIf { screen == MY_EVENTS_SCREEN && inDateOrder }
-        LaunchedEffect(markerToShow, agenda) {
-            val id = markerToShow ?: return@LaunchedEffect
-            val row = agenda.rows.indexOfFirst { it is AgendaRow.Marker && it.marker.id == id }
+        val markToShow = state.markToShowInList.takeIf { screen == MY_EVENTS_SCREEN && inDateOrder }
+        LaunchedEffect(markToShow, agenda, marks) {
+            val id = markToShow ?: return@LaunchedEffect
+            delay(MARK_SCROLL_SETTLE_MILLIS)
+            val row = agenda.rows.indexOfFirst { (it as? AgendaRow.Marker)?.marker?.id == id || (it as? AgendaRow.PeriodStart)?.period?.id == id }
             if (row >= 0) {
-                state.forgetMarkerToShowInList()
                 val dayLabelRow = if (dayLabels) (row downTo 0).firstOrNull { agenda.rows[it] is AgendaRow.Day } else null
                 scrollStop.scrollToItem(dayLabelRow ?: row)
+                state.forgetMarkToShowInList()
                 return@LaunchedEffect
             }
-            val marker = marks.markers.find { it.id == id }
-            val listing = past?.takeIf { marker != null && marker.endsAt <= now } ?: paged
+            val mark = marks.markers.find { it.id == id } ?: marks.periods.find { it.id == id }
+            val listing = past?.takeIf { mark != null && mark.endsAt <= now } ?: paged
             when {
-                marker == null || !showsMarks -> state.forgetMarkerToShowInList()
+                !showsMarks -> state.forgetMarkToShowInList()
+                mark == null -> if (state.store.findMark(id) == null) state.forgetMarkToShowInList()
                 listing.wantsMore -> listing.loadMore()
                 listing.listing?.status.let { it == null || it == EventListingStatus.HasMore || it is EventListingStatus.Loading } -> Unit
-                else -> state.forgetMarkerToShowInList()
+                else -> state.forgetMarkToShowInList()
             }
         }
         val labelGapPx = with(LocalDensity.current) { AgendaLabelGap.roundToPx() }

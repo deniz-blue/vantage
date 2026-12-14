@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import blue.deniz.vantage.app.screens.EventTagPickerBody
+import blue.deniz.vantage.app.screens.MarkKind
 import blue.deniz.vantage.app.screens.PickerHeader
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.ui.BottomSheet
@@ -42,13 +43,16 @@ import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.EventsLink
 import blue.deniz.vantage.core.ResolvedEvent
 import blue.deniz.vantage.core.canUploadToFolio
+import blue.deniz.vantage.core.convertedToMark
 import blue.deniz.vantage.core.editLink
 import blue.deniz.vantage.core.isEditableHere
+import blue.deniz.vantage.core.newCalendarMarkId
 import blue.deniz.vantage.ui.SystemBackHandler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
@@ -92,6 +96,9 @@ private fun EventActions(state: AppState, id: String?, event: ResolvedEvent, sco
     var viewedData by remember { mutableStateOf<String?>(null) }
     val source = event.source
     val shareLink = EventsLink.shareLinkTo(source)
+    val isTagged = id?.let { collectAcrossSession("tags of event $it", it) { state.store.observeTagsOf(it).map { tags -> tags.isNotEmpty() } } }
+    val markId = remember(id) { newCalendarMarkId() }
+    val mark = event.convertedToMark(markId, isTagged = isTagged != false)
 
     SystemBackHandler(enabled = viewedData != null, handlesEscape = true) { viewedData = null }
     EventTitle(event, state.preferredLanguages, Modifier.padding(horizontal = Spacing.md))
@@ -183,6 +190,13 @@ private fun EventActions(state: AppState, id: String?, event: ResolvedEvent, sco
             ActionButton("Edit", AppIcons.Pencil) {
                 state.closeActionsSheet()
                 state.navigator.open(Route.EditEvent(id))
+            }
+        }
+        if (id != null && mark != null) {
+            val kind = MarkKind.of(mark)
+            ActionButton("Convert to ${kind.label}", kind.icon) {
+                state.closeActionsSheet()
+                state.convertEventToMark(id, mark)
             }
         }
         if (id != null) {

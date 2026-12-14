@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
@@ -40,10 +41,12 @@ import blue.deniz.vantage.ui.Spacing
 import blue.deniz.vantage.ui.Text
 import blue.deniz.vantage.ui.SheetTitle
 import blue.deniz.vantage.ui.TextInput
+import blue.deniz.vantage.core.CalendarMark
 import blue.deniz.vantage.core.CalendarMarker
 import blue.deniz.vantage.core.CalendarMarks
 import blue.deniz.vantage.core.CalendarPeriod
 import blue.deniz.vantage.core.localDateOrNull
+import blue.deniz.vantage.core.newCalendarMarkId
 import blue.deniz.vantage.core.movedWithStart
 import blue.deniz.vantage.core.withLocalDate
 import blue.deniz.vantage.core.withTimeOfDay
@@ -62,10 +65,18 @@ import blue.deniz.vantage.ui.ListRow
 import blue.deniz.vantage.app.collectAcrossSession
 import blue.deniz.vantage.storage.EventListQuery
 import kotlinx.datetime.todayIn
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
-enum class MarkKind(val label: String) { Marker("Marker"), Period("Period") }
+enum class MarkKind(val label: String, val icon: ImageVector) {
+    Marker("Marker", AppIcons.Label),
+    Period("Period", AppIcons.DateRange);
+
+    companion object {
+        fun of(mark: CalendarMark) = when (mark) {
+            is CalendarMarker -> Marker
+            is CalendarPeriod -> Period
+        }
+    }
+}
 
 data class MarkDraft(val label: String, val start: PartialDate, val end: PartialDate?) {
     val endsBeforeStart: Boolean get() = end != null && end.endInstant <= start.startInstant
@@ -140,21 +151,26 @@ private fun ColumnScope.MarkSheetBody(state: AppState, target: MarkSheetTarget, 
     val id = target.id
     if (id == null) return MarkForm(state, target, editor)
     val marks = rememberLoadedCalendarMarks(state) ?: return
-    val stored = marks.draftOf(target.kind, id)
+    val mark = marks.markOf(target.kind, id)
     when {
         editor.draft != null -> MarkForm(state, target, editor)
-        stored == null -> Text(
+        mark == null -> Text(
             "This ${target.kind.label.lowercase()} is gone",
             Modifier.padding(horizontal = Spacing.md),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        else -> MarkView(state, target.kind, id, stored, onEdit = { editor.edit(stored) })
+        else -> MarkView(state, mark, onEdit = { editor.edit(mark.asDraft()) })
     }
 }
 
-private fun CalendarMarks.draftOf(kind: MarkKind, id: String): MarkDraft? = when (kind) {
-    MarkKind.Marker -> markers.find { it.id == id }?.let { MarkDraft(it.label, it.at, null) }
-    MarkKind.Period -> periods.find { it.id == id }?.let { MarkDraft(it.label, it.start, it.end) }
+private fun CalendarMarks.markOf(kind: MarkKind, id: String): CalendarMark? = when (kind) {
+    MarkKind.Marker -> markers.find { it.id == id }
+    MarkKind.Period -> periods.find { it.id == id }
+}
+
+private fun CalendarMark.asDraft(): MarkDraft = when (this) {
+    is CalendarMarker -> MarkDraft(label, at, null)
+    is CalendarPeriod -> MarkDraft(label, start, end)
 }
 
 private fun EventFormatting.markDateText(start: PartialDate, end: PartialDate?): String {
@@ -165,8 +181,11 @@ private fun EventFormatting.markDateText(start: PartialDate, end: PartialDate?):
 }
 
 @Composable
-private fun MarkView(state: AppState, kind: MarkKind, id: String, stored: MarkDraft, onEdit: () -> Unit) {
+private fun MarkView(state: AppState, mark: CalendarMark, onEdit: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val kind = MarkKind.of(mark)
+    val id = mark.id
+    val stored = mark.asDraft()
     val formatting = state.formatting
     val today = state.today
     val firstDay = formatting.localDateOrNull(stored.start)
@@ -190,9 +209,13 @@ private fun MarkView(state: AppState, kind: MarkKind, id: String, stored: MarkDr
     }
     Column {
         if (kind == MarkKind.Marker && !state.showsEventList(state.navigator.current)) {
-            MenuItem("Show in List", onClick = { state.showMarkerInList(id) }, leadingIcon = AppIcons.List)
+            MenuItem("Show in List", onClick = { state.showMarkInList(id) }, leadingIcon = AppIcons.List)
         }
         MenuItem("Edit", onClick = onEdit, leadingIcon = AppIcons.Pencil)
+        MenuItem("Convert to Event", onClick = {
+            state.closeMarkSheet()
+            state.convertMarkToEvent(mark)
+        }, leadingIcon = AppIcons.Calendar)
         MenuItem("Delete", onClick = {
             state.closeMarkSheet()
             scope.launch {
@@ -204,9 +227,6 @@ private fun MarkView(state: AppState, kind: MarkKind, id: String, stored: MarkDr
         }, leadingIcon = AppIcons.Trash, danger = true)
     }
 }
-
-@OptIn(ExperimentalUuidApi::class)
-private fun newMarkId() = Uuid.random().toString()
 
 @Composable
 private fun ColumnScope.MarkForm(state: AppState, target: MarkSheetTarget, editor: MarkEditor) {
@@ -229,7 +249,7 @@ private fun ColumnScope.MarkForm(state: AppState, target: MarkSheetTarget, edito
         editor.saving = true
         scope.launch {
             try {
-                val id = target.id ?: newMarkId()
+                val id = target.id ?: newCalendarMarkId()
                 when (editor.kind) {
                     MarkKind.Marker -> state.store.saveMarker(CalendarMarker(id, label, submitted.start))
                     MarkKind.Period -> state.store.savePeriod(CalendarPeriod(id, label, submitted.start, checkNotNull(end)))

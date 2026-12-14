@@ -33,8 +33,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import blue.deniz.vantage.app.screens.MY_EVENTS_SCREEN
+import blue.deniz.vantage.core.CalendarMark
 import blue.deniz.vantage.core.CalendarMarks
+import blue.deniz.vantage.core.convertedToEvent
 import blue.deniz.vantage.app.screens.CalendarSelection
+import blue.deniz.vantage.app.screens.MarkKind
 import blue.deniz.vantage.app.screens.MarkSheetTarget
 import blue.deniz.vantage.app.screens.EventListFilters
 
@@ -293,15 +296,49 @@ class AppState(
 
     fun removeEvent(id: String) = removeEvents(setOf(id))
 
-    fun removeEvents(ids: Set<String>) {
+    private fun deselectEvents(ids: Set<String>) {
         val removesWholeSelection = selectedEventIds.isNotEmpty() && ids.containsAll(selectedEventIds)
         selectedEventIds -= ids
         if (removesWholeSelection) eventSelectionStarted = false
+    }
+
+    fun removeEvents(ids: Set<String>) {
+        deselectEvents(ids)
         appScope.launch {
             val removed = ids.mapNotNull { store.remove(it) }
             if (removed.isEmpty()) return@launch
             val done = removed.map { it.source.removal }.distinct().singleOrNull()?.done ?: "Removed"
             offerUndo(if (removed.size == 1) "Event $done" else "${removed.size} Events $done") { removed.forEach { store.restore(it) } }
+        }
+    }
+
+    fun convertEventToMark(eventId: String, mark: CalendarMark) {
+        deselectEvents(setOf(eventId))
+        appScope.launch {
+            store.saveMark(mark)
+            val removed = store.remove(eventId)
+            if (removed == null) {
+                store.removeMark(mark)
+                return@launch
+            }
+            offerUndo("Converted to ${MarkKind.of(mark).label}") {
+                store.removeMark(mark)
+                store.restore(removed)
+            }
+            showMarkInList(mark.id)
+        }
+    }
+
+    fun convertMarkToEvent(mark: CalendarMark) {
+        appScope.launch {
+            val eventId = store.addLocal(mark.convertedToEvent(preferredLanguages))
+            store.removeMark(mark)
+            navigator.open(Route.EventDetails(eventId))
+            offerUndo("Converted to Event") {
+                if ((navigator.current as? Route.EventDetails)?.id == eventId) navigator.goBack()
+                store.remove(eventId)
+                store.saveMark(mark)
+            }
         }
     }
 
@@ -400,17 +437,18 @@ class AppState(
         markSheetOpen = false
     }
 
-    var markerToShowInList by mutableStateOf<String?>(null)
+    var markToShowInList by mutableStateOf<String?>(null)
         private set
 
-    fun showMarkerInList(id: String) {
+    fun showMarkInList(id: String) {
         closeMarkSheet()
-        markerToShowInList = id
+        myEventsFilters.search = ""
+        markToShowInList = id
         openMyEvents(EventsView.List)
     }
 
-    fun forgetMarkerToShowInList() {
-        markerToShowInList = null
+    fun forgetMarkToShowInList() {
+        markToShowInList = null
     }
 
     var newEntryDay by mutableStateOf<LocalDate?>(null)

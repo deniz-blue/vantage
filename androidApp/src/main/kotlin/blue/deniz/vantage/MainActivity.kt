@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         val markerId = intent.getStringExtra(MARKER_ID_EXTRA)
         when {
             eventId != null -> state.openEvent(eventId)
-            markerId != null -> state.showMarkerInList(markerId)
+            markerId != null -> state.showMarkInList(markerId)
             intent.action == Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let(state::openSharedText)
             else -> intent.data?.let { state.openLink(it.toString()) }
         }

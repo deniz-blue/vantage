@@ -4,18 +4,24 @@ import directory.evnt.PartialDate
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
+sealed interface CalendarMark {
+    val id: String
+    val label: String
+    val endsAt: Instant
+}
+
 @Serializable
-data class CalendarMarker(val id: String, val label: String, val at: PartialDate) {
+data class CalendarMarker(override val id: String, override val label: String, val at: PartialDate) : CalendarMark {
     init {
         require(at.isDayOrTime()) { "A marker is on a day or at a time, not $at" }
     }
 
     val instant: Instant get() = at.startInstant
-    val endsAt: Instant get() = at.endInstant
+    override val endsAt: Instant get() = at.endInstant
 }
 
 @Serializable
-data class CalendarPeriod(val id: String, val label: String, val start: PartialDate, val end: PartialDate) {
+data class CalendarPeriod(override val id: String, override val label: String, val start: PartialDate, val end: PartialDate) : CalendarMark {
     init {
         require(start.isDayOrTime() && end.isDayOrTime()) { "A period starts and ends on a day or at a time" }
         require(end.endInstant > start.startInstant) { "A period ends after it starts" }
@@ -23,7 +29,7 @@ data class CalendarPeriod(val id: String, val label: String, val start: PartialD
 
     val startsAt: Instant get() = start.startInstant
 
-    val endsAt: Instant get() = end.endInstant
+    override val endsAt: Instant get() = end.endInstant
 
     operator fun contains(instant: Instant) = instant >= startsAt && instant < endsAt
 }

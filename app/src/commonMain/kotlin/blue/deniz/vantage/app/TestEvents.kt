@@ -1,5 +1,6 @@
 package blue.deniz.vantage.app
 
+import blue.deniz.vantage.core.newOpenEvntId
 import directory.evnt.Activity
 import directory.evnt.Component
 import directory.evnt.OpenEvnt
@@ -9,8 +10,6 @@ import directory.evnt.Translations
 import directory.evnt.Venue
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
@@ -30,14 +29,13 @@ private fun place(name: String?, address: String, countryCode: String, latitude:
     components = if (latitude != null && longitude != null) listOf(Component.Coordinates(latitude, longitude)) else null,
 )
 
-@OptIn(ExperimentalUuidApi::class)
 private fun testEvent(
     name: Translations,
     occurrences: List<Occurrence>?,
     venue: Venue? = null,
     status: OpenEvnt.Status? = null,
     components: List<Component>? = null,
-) = OpenEvnt(id = "urn:uuid:${Uuid.random()}", name = name, status = status, venue = venue, occurrences = occurrences, components = components)
+) = OpenEvnt(id = newOpenEvntId(), name = name, status = status, venue = venue, occurrences = occurrences, components = components)
 
 fun testEvents(now: Instant, timeZone: TimeZone): List<OpenEvnt> {
     val zone = timeZone.id

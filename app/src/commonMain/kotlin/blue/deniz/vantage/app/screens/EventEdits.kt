@@ -1,5 +1,6 @@
 package blue.deniz.vantage.app.screens
 
+import blue.deniz.vantage.core.newOpenEvntId
 import directory.evnt.languageToEdit
 import directory.evnt.withTextIn
 import directory.evnt.Component
@@ -11,8 +12,6 @@ import directory.evnt.ValidationIssue
 import directory.evnt.Venue
 import directory.evnt.withEditedText
 import directory.evnt.withoutBlankTexts
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 import kotlinx.datetime.LocalDate
 
 internal fun Translations?.nullIfBlank() = this?.withoutBlankTexts()?.takeIf { it.isNotEmpty() }
@@ -79,9 +78,8 @@ internal fun OpenEvnt.describe(issue: ValidationIssue): String {
     return "$subject ${issue.message}"
 }
 
-@OptIn(ExperimentalUuidApi::class)
 internal fun newBlankEvent(day: LocalDate?, timeZoneId: String) = OpenEvnt(
-    id = "urn:uuid:${Uuid.random()}",
+    id = newOpenEvntId(),
     name = emptyMap(),
     occurrences = day?.let { listOf(Occurrence(start = PartialDate.Day(it, timeZoneId))) },
 )

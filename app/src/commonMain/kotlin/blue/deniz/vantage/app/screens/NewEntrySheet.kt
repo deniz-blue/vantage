@@ -63,8 +63,8 @@ fun NewEntrySheet(state: AppState) {
                 state.navigator.open(Route.CreateEvent(day = day))
             }, leadingIcon = AppIcons.Calendar)
             MenuItem("Event From Text", onClick = { inferringFromText = true }, leadingIcon = AppIcons.Paste)
-            MenuItem("Marker", onClick = { openMarkSheet(MarkKind.Marker) }, leadingIcon = AppIcons.Label)
-            MenuItem("Period", onClick = { openMarkSheet(MarkKind.Period) }, leadingIcon = AppIcons.DateRange)
+            MenuItem("Marker", onClick = { openMarkSheet(MarkKind.Marker) }, leadingIcon = MarkKind.Marker.icon)
+            MenuItem("Period", onClick = { openMarkSheet(MarkKind.Period) }, leadingIcon = MarkKind.Period.icon)
         }
     }
 }

@@ -5,6 +5,7 @@ import blue.deniz.vantage.core.differencesFrom
 import blue.deniz.vantage.core.REFRESHES_CONTINUE_AFTER_END
 import blue.deniz.vantage.core.isDueForRefresh
 import blue.deniz.vantage.core.CalendarEntry
+import blue.deniz.vantage.core.CalendarMark
 import blue.deniz.vantage.core.CalendarMarker
 import blue.deniz.vantage.core.CalendarPeriod
 import blue.deniz.vantage.core.EventException
@@ -506,6 +507,20 @@ class EventStore(
 
     suspend fun savePeriod(period: CalendarPeriod) =
         database.periods().upsert(PeriodEntity(period.id, period.label, period.start, period.end, period.startsAt, period.endsAt))
+
+    suspend fun findMark(id: String): CalendarMark? = findMarker(id) ?: findPeriod(id)
+
+    suspend fun saveMark(mark: CalendarMark) = when (mark) {
+        is CalendarMarker -> saveMarker(mark)
+        is CalendarPeriod -> savePeriod(mark)
+    }
+
+    suspend fun removeMark(mark: CalendarMark) {
+        when (mark) {
+            is CalendarMarker -> removeMarker(mark.id)
+            is CalendarPeriod -> removePeriod(mark.id)
+        }
+    }
 
     suspend fun removeMarker(id: String): CalendarMarker? = findMarker(id)?.also { database.markers().delete(id) }
 

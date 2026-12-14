@@ -34,9 +34,8 @@ import blue.deniz.vantage.ui.Spacing
 import blue.deniz.vantage.ui.Text
 import blue.deniz.vantage.core.isEditableHere
 import blue.deniz.vantage.core.findEventLink
+import blue.deniz.vantage.core.newOpenEvntId
 import directory.evnt.OpenEvnt
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.LocalDate
 import blue.deniz.vantage.ui.ContentMaxWidth
@@ -68,7 +67,6 @@ fun CreateEventScreen(state: AppState, sharedText: String?, day: LocalDate?, dra
     }
 }
 
-@OptIn(ExperimentalUuidApi::class)
 @Composable
 fun EditFromLinkScreen(state: AppState, request: EventsLink.EditRequest) {
     val sendReply = rememberSendEditReply()
@@ -76,7 +74,7 @@ fun EditFromLinkScreen(state: AppState, request: EventsLink.EditRequest) {
     val title = if (linked == null) "New Event" else "Edit Event"
     val loaded by produceState<LoadState<OpenEvnt>>(LoadState.Loading, linked) {
         if (linked == null) {
-            value = LoadState.Ready(OpenEvnt(id = "urn:uuid:${Uuid.random()}", name = emptyMap()))
+            value = LoadState.Ready(OpenEvnt(id = newOpenEvntId(), name = emptyMap()))
             return@produceState
         }
         val resolved = state.previews.resolve(linked)
