@@ -26,7 +26,7 @@ import androidx.room3.RoomDatabaseConstructor
         PendingUploadEntity::class,
         VenueMapDownloadEntity::class,
     ],
-    version = 13,
+    version = 14,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -38,6 +38,7 @@ import androidx.room3.RoomDatabaseConstructor
         AutoMigration(from = 9, to = 10, spec = RebuildEventTimeRanges::class),
         AutoMigration(from = 10, to = 11),
         AutoMigration(from = 12, to = 13),
+        AutoMigration(from = 13, to = 14),
     ],
 )
 @ColumnTypeConverters(ColumnConverters::class)

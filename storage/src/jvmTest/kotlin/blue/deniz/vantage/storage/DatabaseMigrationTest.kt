@@ -265,4 +265,21 @@ class DatabaseMigrationTest {
             file.delete()
         }
     }
+
+    @Test
+    fun movingToVersionFourteenKeepsTheStoreConnection() = runTest {
+        val file = File.createTempFile("vantage-v13", ".db").apply { delete() }
+        try {
+            createVersion(13, file.path)
+            BundledSQLiteDriver().open(file.path).apply {
+                execSQL("INSERT INTO sync_store (url, token, storeUuid, lastSeq, lastSyncedAt) VALUES ('https://sync.test/deniz/', 't0k', 'u1', 7, NULL)")
+                close()
+            }
+            val database = migratedFrom(file.path)
+            assertEquals(SyncStoreEntity("https://sync.test/deniz/", "t0k", "u1", storeRestoredAt = null, lastSeq = 7, lastSyncedAt = null), database.sync().store())
+            database.close()
+        } finally {
+            file.delete()
+        }
+    }
 }

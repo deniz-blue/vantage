@@ -59,6 +59,10 @@ private class FakeStore {
     var uuid = Uuid.random().toString()
         private set
 
+    private var restoredAt: Long? = null
+
+    var pullsFromStart = 0
+
     var webEvent = """{"v":"0.2","id":"$WEB_EVENT","name":{"en":"Party"},"occurrences":[{"start":"2026-11-28T20:00[Europe/Vilnius]"}]}"""
 
     @OptIn(ExperimentalUuidApi::class)
@@ -66,6 +70,20 @@ private class FakeStore {
         log.clear()
         keys.clear()
         uuid = Uuid.random().toString()
+    }
+
+    fun backUp(): () -> Unit {
+        val rows = log.toList()
+        val knownKeys = keys.toMap()
+        val seq = nextSeq
+        return {
+            log.clear()
+            log += rows
+            keys.clear()
+            keys += knownKeys
+            nextSeq = seq
+            restoredAt = (restoredAt ?: 0) + 1
+        }
     }
 
     fun valueOf(type: String, id: String): JsonElement? {
@@ -101,6 +119,7 @@ private class FakeStore {
         request.url.encodedPath.endsWith("/pull") -> {
             val since = request.url.parameters["since"]!!.toLong()
             val types = request.url.parameters["types"]!!.split(",")
+            if (since == 0L) pullsFromStart++
             val entries = buildJsonArray {
                 log.filter { it.seq > since && it.type in types }.take(2).forEach { row ->
                     add(buildJsonObject {
@@ -137,7 +156,7 @@ private class FakeStore {
             }
             respond(buildJsonObject { put("results", results) }.toString())
         }
-        else -> respond(buildJsonObject { put("\$type", "blue.deniz.smallsync#0"); put("uuid", uuid); put("sse", false) }.toString())
+        else -> respond(buildJsonObject { put("\$type", "blue.deniz.smallsync#0"); put("uuid", uuid); restoredAt?.let { put("restoredAt", it) }; put("sse", false) }.toString())
     }
 }
 
@@ -302,6 +321,38 @@ class StoreSyncTest {
 
         assertEquals(1, server.ids(VantageRecordTypes.EVENT).size)
         assertEquals(1, server.ids(VantageRecordTypes.TAG).size)
+    }
+
+    @Test
+    fun aRestoredStoreGetsBackWhatTheBackupWasMissingAfterOneStartOver() = runTest {
+        phone.store.addTag("Uni")
+        phone.sync.connect(STORE, TOKEN)
+        val restore = server.backUp()
+        phone.store.addLocal(made("Newer than the backup"))
+        phone.sync.sync()
+        restore()
+        assertEquals(emptyList(), server.ids(VantageRecordTypes.EVENT))
+        server.pullsFromStart = 0
+
+        phone.sync.sync()
+        phone.sync.sync()
+
+        assertEquals(1, server.ids(VantageRecordTypes.EVENT).size)
+        assertEquals(1, server.ids(VantageRecordTypes.TAG).size)
+        assertEquals(listOf("Newer than the backup"), phone.names())
+        assertEquals(1, server.pullsFromStart)
+    }
+
+    @Test
+    fun aStoreThatSendsNoRestoredAtIsNotPulledFromStartAgain() = runTest {
+        phone.store.addTag("Uni")
+        phone.sync.connect(STORE, TOKEN)
+        server.pullsFromStart = 0
+
+        phone.sync.sync()
+        phone.sync.sync()
+
+        assertEquals(0, server.pullsFromStart)
     }
 
     @Test

@@ -137,6 +137,7 @@ data class SyncStoreEntity(
     @PrimaryKey val url: String,
     val token: String,
     val storeUuid: String?,
+    val storeRestoredAt: Long?,
     val lastSeq: Long,
     val lastSyncedAt: Instant?,
 )

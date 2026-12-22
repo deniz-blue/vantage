@@ -8,6 +8,7 @@ import blue.deniz.vantage.core.SmallsyncClient
 import blue.deniz.vantage.core.SmallsyncEntry
 import blue.deniz.vantage.core.SmallsyncException
 import blue.deniz.vantage.core.SmallsyncOperation
+import blue.deniz.vantage.core.SmallsyncStoreInfo
 import blue.deniz.vantage.core.jsonPointerOf
 import blue.deniz.vantage.core.patched
 import kotlinx.coroutines.CancellationException
@@ -97,7 +98,7 @@ class StoreSync(
             database.withWriteTransaction {
                 dao.deleteStore()
                 dao.deleteAllRecords()
-                dao.saveStore(SyncStoreEntity(access.normalizedStoreUrl, trimmedToken, storeUuid = null, lastSeq = 0, lastSyncedAt = null))
+                dao.saveStore(SyncStoreEntity(access.normalizedStoreUrl, trimmedToken, storeUuid = null, storeRestoredAt = null, lastSeq = 0, lastSyncedAt = null))
             }
             activity.value = SyncActivity()
         }
@@ -152,8 +153,9 @@ class StoreSync(
         val access = SmallsyncAccess(connection.url, connection.token)
         val info = client.describeStore(access)
         val pullsFromStart = connection.lastSyncedAt?.let { clock.now() - it > PULL_FROM_START_AFTER } == true
-        if (info.uuid != connection.storeUuid || pullsFromStart) {
-            connection = startOver(connection, info.uuid)
+        val isDifferentHistory = info.uuid != connection.storeUuid || info.restoredAt != connection.storeRestoredAt
+        if (isDifferentHistory || pullsFromStart) {
+            connection = startOver(connection, info)
         }
         val pulled = client.pull(access, connection.lastSeq, VantageRecordTypes.all)
         val syncedRows = dao.allRecords().associateBy { RecordKey(it.type, it.id) }
@@ -161,7 +163,7 @@ class StoreSync(
         val server = try {
             serverValuesAfter(pulled, base)
         } catch (_: JsonPatchException) {
-            startOver(connection, info.uuid)
+            startOver(connection, info)
             return true
         }
         val local = database.currentRecords()
@@ -205,8 +207,8 @@ class StoreSync(
         return changes.isNotEmpty() || writer.mergedTwins
     }
 
-    private suspend fun startOver(connection: SyncStoreEntity, storeUuid: String): SyncStoreEntity {
-        val restarted = connection.copy(storeUuid = storeUuid, lastSeq = 0)
+    private suspend fun startOver(connection: SyncStoreEntity, info: SmallsyncStoreInfo): SyncStoreEntity {
+        val restarted = connection.copy(storeUuid = info.uuid, storeRestoredAt = info.restoredAt, lastSeq = 0)
         database.withWriteTransaction {
             dao.deleteAllRecords()
             dao.saveStore(restarted)

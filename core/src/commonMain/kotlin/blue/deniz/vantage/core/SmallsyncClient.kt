@@ -22,7 +22,7 @@ import kotlinx.serialization.json.JsonElement
 const val SMALLSYNC_TYPE = "blue.deniz.smallsync#0"
 
 @Serializable
-data class SmallsyncStoreInfo(val uuid: String, val scopes: List<String> = emptyList())
+data class SmallsyncStoreInfo(val uuid: String, val restoredAt: Long? = null, val scopes: List<String> = emptyList())
 
 @Serializable
 enum class SmallsyncOperation {
