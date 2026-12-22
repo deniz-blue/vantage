@@ -10,7 +10,7 @@ val EventSourceType.icon: ImageVector
     get() = when (this) {
         EventSourceType.Unknown -> AppIcons.Braces
         EventSourceType.Local -> AppIcons.Database
-        EventSourceType.Http, EventSourceType.At, EventSourceType.MediaWiki, EventSourceType.WebDav -> AppIcons.World
+        EventSourceType.Http, EventSourceType.At, EventSourceType.MediaWiki, EventSourceType.OpenMeet, EventSourceType.WebDav -> AppIcons.World
         EventSourceType.Folio -> AppIcons.Broadcast
         EventSourceType.Calendar -> AppIcons.Calendar
     }
@@ -23,6 +23,7 @@ val EventSourceType.label: String
         EventSourceType.At -> "Atmosphere"
         EventSourceType.Folio -> "Folio"
         EventSourceType.MediaWiki -> "MediaWiki"
+        EventSourceType.OpenMeet -> "OpenMeet"
         EventSourceType.WebDav -> "WebDAV"
         EventSourceType.Calendar -> "Calendars"
     }

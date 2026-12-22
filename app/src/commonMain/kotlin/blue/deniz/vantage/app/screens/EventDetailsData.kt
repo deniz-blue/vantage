@@ -72,6 +72,7 @@ private fun sourceLabelOf(source: EventSource) = when (source) {
     is EventSource.Http -> "Internet (HTTP)"
     is EventSource.Folio -> "Internet (Folio)"
     is EventSource.MediaWiki -> "MediaWiki"
+    is EventSource.OpenMeet -> "Internet (OpenMeet)"
     is EventSource.WebDav -> "WebDAV"
     is EventSource.Calendar -> when (source.calendar) {
         is SubscribedCalendar.OnDevice -> "Calendar on This Phone"
@@ -86,4 +87,5 @@ private fun formatLabelOf(format: EventFormat) = when (format) {
     EventFormat.ICalendar -> "iCalendar (ICS)"
     EventFormat.CommunityLexicon -> "Community Lexicon"
     EventFormat.SchemaOrg -> "schema.org"
+    EventFormat.OpenMeet -> "OpenMeet"
 }

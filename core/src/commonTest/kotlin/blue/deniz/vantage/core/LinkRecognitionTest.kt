@@ -186,6 +186,7 @@ class EventSourceTest {
             EventSource.At(AtUri("did:plc:abc", "directory.evnt.event", "1")),
             EventSource.Folio("e1"),
             EventSource.MediaWiki("https://wiki.example", "Event"),
+            EventSource.OpenMeet("lake-walk"),
             EventSource.WebDav("https://dav.example", "/e.json"),
             EventSource.Calendar(SubscribedCalendar.OnDevice(1), "uid"),
         )

@@ -57,6 +57,19 @@ sealed interface EventSource {
     }
 
     @Serializable
+    @SerialName("openmeet")
+    data class OpenMeet(val slug: String) : Remote {
+        override val location get() = URLBuilder(PAGE_BASE_URL).appendPathSegments(slug).buildString()
+
+        val dataUrl get() = URLBuilder(API_BASE_URL).appendPathSegments("api", "events", slug).buildString()
+
+        companion object {
+            const val PAGE_BASE_URL = "https://platform.openmeet.net/events"
+            const val API_BASE_URL = "https://api.openmeet.net"
+        }
+    }
+
+    @Serializable
     @SerialName("webdav")
     data class WebDav(val url: String, val path: String) : Remote {
         override val location get() = URLBuilder(url).takeFrom(path).buildString()
@@ -68,7 +81,7 @@ sealed interface EventSource {
 }
 
 enum class EventSourceType {
-    Unknown, Local, Http, At, Folio, MediaWiki, WebDav, Calendar;
+    Unknown, Local, Http, At, Folio, MediaWiki, OpenMeet, WebDav, Calendar;
 
     val serialName get() = name.lowercase()
 }
@@ -81,6 +94,7 @@ val EventSource.type: EventSourceType
         is EventSource.At -> EventSourceType.At
         is EventSource.Folio -> EventSourceType.Folio
         is EventSource.MediaWiki -> EventSourceType.MediaWiki
+        is EventSource.OpenMeet -> EventSourceType.OpenMeet
         is EventSource.WebDav -> EventSourceType.WebDav
         is EventSource.Calendar -> EventSourceType.Calendar
     }

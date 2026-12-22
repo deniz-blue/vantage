@@ -1,6 +1,7 @@
 package blue.deniz.vantage.core
 
 import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
@@ -21,6 +22,10 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 data class FetchedEvent(val raw: String, val revision: Revision)
+
+// OpenMeet's public site sends this id, read from https://platform.openmeet.net/config.json
+private const val OPENMEET_TENANT_HEADER = "x-tenant-id"
+private const val OPENMEET_TENANT_ID = "lsdfaopkljdfs"
 
 internal fun JsonElement?.stringOrNull() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
@@ -64,12 +69,14 @@ class EventFetcher(private val client: HttpClient, private val clock: Clock = Cl
 
     suspend fun fetchIfChanged(source: EventSource.Remote, known: Revision): FetchedEvent? = when (source) {
         is EventSource.Http, is EventSource.Folio, is EventSource.WebDav -> fetchTextIfChanged(source.location, known)
+        is EventSource.OpenMeet -> fetchTextIfChanged(source.dataUrl, known) { header(OPENMEET_TENANT_HEADER, OPENMEET_TENANT_ID) }
         is EventSource.MediaWiki -> fetchMediaWikiPageIfChanged(source, known)
         is EventSource.At -> fetchAtRecord(source.uri)
     }
 
-    private suspend fun getIfChanged(url: String, known: Revision): HttpResponse? {
+    private suspend fun getIfChanged(url: String, known: Revision, configure: HttpRequestBuilder.() -> Unit = {}): HttpResponse? {
         val response = client.get(url) {
+            configure()
             known.etag?.let { header(HttpHeaders.IfNoneMatch, it) }
             known.lastModified?.let { header(HttpHeaders.IfModifiedSince, it) }
         }
@@ -81,8 +88,8 @@ class EventFetcher(private val client: HttpClient, private val clock: Clock = Cl
         return response
     }
 
-    private suspend fun fetchTextIfChanged(url: String, known: Revision): FetchedEvent? {
-        val response = getIfChanged(url, known) ?: return null
+    private suspend fun fetchTextIfChanged(url: String, known: Revision, configure: HttpRequestBuilder.() -> Unit = {}): FetchedEvent? {
+        val response = getIfChanged(url, known, configure) ?: return null
         return FetchedEvent(response.bodyAsText(), response.revision())
     }
 

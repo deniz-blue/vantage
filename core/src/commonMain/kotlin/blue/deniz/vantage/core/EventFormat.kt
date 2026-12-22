@@ -4,6 +4,7 @@ import directory.evnt.OpenEvnt
 import directory.evnt.convert.CommunityLexicon
 import directory.evnt.convert.ConvertOptions
 import directory.evnt.convert.ICalendar
+import directory.evnt.convert.OpenMeet
 import directory.evnt.convert.SchemaOrg
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -27,6 +28,9 @@ enum class EventFormat {
 
     @SerialName("schema.org")
     SchemaOrg,
+
+    @SerialName("openmeet")
+    OpenMeet,
 }
 
 private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -60,6 +64,7 @@ fun parseEvent(raw: String, format: EventFormat, source: EventSource, options: C
         EventFormat.CommunityLexicon -> CommunityLexicon.read(raw, readOptions)
         EventFormat.ICalendar -> ICalendar.read(raw, readOptions)
         EventFormat.SchemaOrg -> SchemaOrg.read(raw, readOptions)
+        EventFormat.OpenMeet -> OpenMeet.read(raw, readOptions)
         EventFormat.Unknown -> throw EventException(EventError(EventError.Kind.UnknownFormat, "The format of this event is not known"))
     }
 }

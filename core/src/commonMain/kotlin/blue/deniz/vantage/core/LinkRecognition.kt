@@ -14,6 +14,9 @@ internal val EVENT_COLLECTIONS = mapOf(
 
 private val FOLIO_HOST = Url(EventSource.Folio.DEFAULT_BASE_URL).host
 
+private val OPENMEET_PAGE_HOST = Url(EventSource.OpenMeet.PAGE_BASE_URL).host
+private val OPENMEET_API_HOST = Url(EventSource.OpenMeet.API_BASE_URL).host
+
 private val MEDIAWIKI_PAGE_PATTERN = Regex("""https?://(.*)/rest\.php/v1/page/(.*)""")
 
 internal fun isHttpUrl(text: String) = text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)
@@ -32,6 +35,7 @@ private fun recognizeHttpUrl(text: String): ResolvedEvent? {
     val url = parseUrl(text) ?: return null
     if (url.toString().startsWith(EventsLink.BASE_URL) || url.host == AppSchemes.WEB_HOST) return recognizeEventsLink(url)
     return recognizeFolio(url)
+        ?: recognizeOpenMeet(url)
         ?: recognizeMediaWiki(text)
         ?: ResolvedEvent(source = EventSource.Http(text), format = formatFromExtension(url))
 }
@@ -46,6 +50,16 @@ private fun recognizeFolio(url: Url): ResolvedEvent? {
         format = EventFormat.OpenEvnt,
         editToken = url.parameters["token"],
     )
+}
+
+private fun recognizeOpenMeet(url: Url): ResolvedEvent? {
+    val segments = url.segments.filter { it.isNotEmpty() }
+    val slug = when (url.host) {
+        OPENMEET_PAGE_HOST -> segments.takeIf { it.size == 2 && it[0] == "events" }
+        OPENMEET_API_HOST -> segments.takeIf { it.size == 3 && it[0] == "api" && it[1] == "events" }
+        else -> null
+    }?.last() ?: return null
+    return ResolvedEvent(source = EventSource.OpenMeet(slug), format = EventFormat.OpenMeet)
 }
 
 private fun recognizeMediaWiki(text: String): ResolvedEvent? {
