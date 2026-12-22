@@ -63,7 +63,6 @@ import blue.deniz.vantage.app.rememberNotificationPermissionRequest
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.ui.BottomSheet
 import blue.deniz.vantage.ui.Button
-import blue.deniz.vantage.ui.ToggleSwitch
 import blue.deniz.vantage.ui.ContentMaxWidth
 import blue.deniz.vantage.app.ui.EventCard
 import blue.deniz.vantage.app.ui.MapCredits
@@ -409,12 +408,10 @@ private fun ColumnScope.PhoneCalendarsStep(state: AppState) {
             ListRow("Phone Calendars", icon = AppIcons.Calendar, supporting = "$shownCount of ${listed.size} shown", onClick = { choosing = true })
         }
     }
-    CalendarFlowDiagram("Export", intoVantage = false, Modifier.align(Alignment.CenterHorizontally).padding(top = Spacing.lg))
-    ListSection(Modifier.padding(top = Spacing.md)) {
-        if (state.phoneCalendarCopy != null) {
+    if (state.phoneCalendarCopy != null) {
+        CalendarFlowDiagram("Export", intoVantage = false, Modifier.align(Alignment.CenterHorizontally).padding(top = Spacing.lg))
+        ListSection(Modifier.padding(top = Spacing.md)) {
             PhoneCalendarCopyRow(state, onPermitted = { permitted = true })
-        } else {
-            ListRow("Copy Events to Phone Calendar", icon = AppIcons.Copy, supporting = "Shows your events in other calendar apps", trailing = { ToggleSwitch(false) }, onClick = {})
         }
     }
     BottomSheet(visible = choosing && !deviceCalendars.isNullOrEmpty(), onDismiss = { choosing = false }) {
