@@ -5,3 +5,7 @@ interface BackgroundEventChecks {
 
     fun cancel()
 }
+
+fun interface BackgroundUploads {
+    fun uploadWhenConnected()
+}

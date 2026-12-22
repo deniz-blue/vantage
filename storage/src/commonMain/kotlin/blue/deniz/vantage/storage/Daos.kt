@@ -347,6 +347,9 @@ interface PendingUploadDao {
     @Query("SELECT eventId FROM pending_uploads")
     fun observeEventIds(): Flow<List<String>>
 
+    @Query("SELECT eventId FROM pending_uploads WHERE isStuck = 0")
+    fun observeEventIdsToRetry(): Flow<List<String>>
+
     @Upsert
     suspend fun save(upload: PendingUploadEntity)
 

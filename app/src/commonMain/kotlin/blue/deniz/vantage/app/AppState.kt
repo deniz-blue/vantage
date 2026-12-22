@@ -98,6 +98,7 @@ class AppState(
     deviceCalendars: DeviceCalendars?,
     val phoneCalendarCopy: PhoneCalendarCopy? = null,
     val backgroundChecks: BackgroundEventChecks? = null,
+    backgroundUploads: BackgroundUploads? = null,
     val storeSync: StoreSync? = null,
     val signInRedirectUri: String? = null,
     eventNotifier: EventNotifier? = null,
@@ -160,6 +161,11 @@ class AppState(
             while (true) {
                 loadCatching { store.uploadPending() }
                 delay(PENDING_UPLOAD_INTERVAL)
+            }
+        }
+        backgroundUploads?.let { uploads ->
+            appScope.launch {
+                store.observeUploadsToRetry().distinctUntilChanged().collect { if (it.isNotEmpty()) uploads.uploadWhenConnected() }
             }
         }
         storeSync?.let { sync ->

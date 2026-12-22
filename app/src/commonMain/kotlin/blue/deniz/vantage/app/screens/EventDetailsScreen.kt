@@ -195,7 +195,7 @@ private fun ShareButton(state: AppState, event: ResolvedEvent?) {
 }
 
 @Composable
-private fun PendingUploadRow(state: AppState, id: String) {
+internal fun PendingUploadRow(state: AppState, id: String) {
     val pending = collectAcrossSession("pending upload $id", id) { state.store.observePendingUpload(id) } ?: return
     val scope = rememberCoroutineScope()
     var retrying by remember(id) { mutableStateOf(false) }

@@ -198,6 +198,37 @@ class FolioSharingTest {
     }
 
     @Test
+    fun uploadingWithoutAConnectionQueuesTheEventUntilThereIsOne() = runTest {
+        val id = store.addLocal(made("Movie night"))
+        folio.isUnreachable = true
+
+        assertNull(store.uploadToFolio(id))
+        assertNull(store.uploadToFolio(id))
+
+        assertEquals(EventSource.Local(), store.find(id)?.source)
+        assertEquals(PendingUploadKind.Create, store.observePendingUpload(id).first()?.kind)
+        assertEquals(setOf(id), store.observeUploadsToRetry().first())
+        assertTrue(store.hasUploadsToRetry())
+
+        folio.isUnreachable = false
+        store.uploadPending()
+
+        assertEquals(EventSource.Folio("f1", FOLIO), store.find(id)?.source)
+        assertEquals(listOf("POST"), folio.requests)
+        assertEquals(false, store.hasUploadsToRetry())
+    }
+
+    @Test
+    fun aRefusedUploadOfASavedEventIsNotQueued() = runTest {
+        val id = store.addLocal(made("Movie night"))
+        folio.refusesUploads = true
+
+        assertFailsWith<EventException> { store.uploadToFolio(id) }
+
+        assertNull(store.observePendingUpload(id).first())
+    }
+
+    @Test
     fun anEditRefusedOnceTheConnectionIsBackStopsRetryingAndCanBeDiscarded() = runTest {
         folio.documents[SHARED_URL] = """{"v":"0.2","id":"$SHARED_URL","name":{"en":"Movie night"},"occurrences":[{"start":"2026-11-07T19:00[Europe/Vilnius]"}]}"""
         val id = store.add(store.resolver.resolve(ResolvedEvent(source = EventSource.Folio("f1", FOLIO), format = EventFormat.OpenEvnt, editToken = "wrong")))

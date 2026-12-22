@@ -27,6 +27,7 @@ import directory.evnt.translate
 import androidx.room3.withWriteTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -399,19 +401,28 @@ class EventStore(
     private fun folioEventOf(id: String, source: EventSource.Folio, raw: String): ResolvedEvent =
         resolver.parse(ResolvedEvent(id, source, EventFormat.OpenEvnt, raw, updatedAt = clock.now()))
 
-    suspend fun uploadToFolio(id: String): EventSource.Folio = uploading.withLock {
+    suspend fun uploadToFolio(id: String): EventSource.Folio? = uploading.withLock {
         val stored = checkNotNull(events.findEvent(id)) { "No event with id $id" }
         (stored.event.source as? EventSource.Folio)?.let { return@withLock it }
         check(stored.event.source.canUploadToFolio) { "Only an event made on this device can be uploaded" }
-        createOnFolio(id, checkNotNull(stored.cache?.raw) { "This event has no data to upload" }, pendingUploads.find(id)?.queuedAt)
+        val raw = checkNotNull(stored.cache?.raw) { "This event has no data to upload" }
+        try {
+            createOnFolio(id, raw, pendingUploads.find(id)?.queuedAt)
+        } catch (failed: Exception) {
+            if (failed is CancellationException || !failed.meansNoAnswer()) throw failed
+            queueUpload(id, PendingUploadKind.Create, failed)
+            null
+        }
     }
 
     private suspend fun createOnFolio(id: String, raw: String, queuedAt: Instant?): EventSource.Folio {
         val uploaded = folio.create(raw)
-        events.updateSource(id, uploaded.source)
-        uploaded.editToken?.let { saveEditToken(uploaded.source, it) }
-        if (queuedAt != null) pendingUploads.deleteIfQueuedAt(id, queuedAt)
-        pendingUploads.changeKind(id, PendingUploadKind.Replace)
+        withContext(NonCancellable) {
+            events.updateSource(id, uploaded.source)
+            uploaded.editToken?.let { saveEditToken(uploaded.source, it) }
+            if (queuedAt != null) pendingUploads.deleteIfQueuedAt(id, queuedAt)
+            pendingUploads.changeKind(id, PendingUploadKind.Replace)
+        }
         refresh(id)
         return uploaded.source
     }
@@ -424,6 +435,10 @@ class EventStore(
     fun observePendingUpload(eventId: String): Flow<PendingUploadEntity?> = pendingUploads.observe(eventId)
 
     fun observePendingUploadIds(): Flow<Set<String>> = pendingUploads.observeEventIds().map { it.toSet() }
+
+    fun observeUploadsToRetry(): Flow<Set<String>> = pendingUploads.observeEventIdsToRetry().map { it.toSet() }
+
+    suspend fun hasUploadsToRetry(): Boolean = pendingUploads.all().any { !it.isStuck }
 
     suspend fun uploadPending() = uploading.withLock {
         for (pending in pendingUploads.all()) {

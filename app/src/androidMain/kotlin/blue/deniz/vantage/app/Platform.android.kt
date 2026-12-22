@@ -206,6 +206,7 @@ fun createAppState(context: Context, backgroundChecks: BackgroundEventChecks? = 
         AndroidDeviceCalendars(context),
         AndroidPhoneCalendarCopy(context),
         backgroundChecks,
+        AndroidBackgroundUploads(context),
         storeSync = StoreSync(database, store, SmallsyncClient(client), SmallsyncSessions(KeystoreSecretStorage(context), SmallsyncOAuth(client))),
         signInRedirectUri = "${context.packageName}:$SIGN_IN_REDIRECT_PATH",
         eventNotifier = AndroidEventNotifier(context),

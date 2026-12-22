@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import blue.deniz.vantage.app.screens.EventTagPickerBody
 import blue.deniz.vantage.app.screens.MarkKind
+import blue.deniz.vantage.app.screens.PendingUploadRow
 import blue.deniz.vantage.app.screens.PickerHeader
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.ui.BottomSheet
@@ -97,6 +98,7 @@ private fun EventActions(state: AppState, id: String?, event: ResolvedEvent, sco
     val source = event.source
     val shareLink = EventsLink.shareLinkTo(source)
     val isTagged = id?.let { collectAcrossSession("tags of event $it", it) { state.store.observeTagsOf(it).map { tags -> tags.isNotEmpty() } } }
+    val pendingUpload = id?.let { collectAcrossSession("pending upload $it", it) { state.store.observePendingUpload(it) } }
     val markId = remember(id) { newCalendarMarkId() }
     val mark = event.convertedToMark(markId, isTagged = isTagged != false)
 
@@ -122,7 +124,7 @@ private fun EventActions(state: AppState, id: String?, event: ResolvedEvent, sco
                     try {
                         val uploaded = state.store.uploadToFolio(id)
                         confirmingUpload = false
-                        EventsLink.shareLinkTo(uploaded)?.let(share)
+                        uploaded?.let(EventsLink::shareLinkTo)?.let(share)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
@@ -176,7 +178,9 @@ private fun EventActions(state: AppState, id: String?, event: ResolvedEvent, sco
         }
         if (id != null) ActionButton("Tags", AppIcons.Tag, onClick = onChooseTags)
         if (shareLink != null) ActionButton("Share", AppIcons.Share) { share(shareLink) }
-        if (id != null && source.canUploadToFolio) {
+        if (id != null && pendingUpload != null) {
+            Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) { PendingUploadRow(state, id) }
+        } else if (id != null && source.canUploadToFolio) {
             ActionButton("Upload to Folio", AppIcons.WorldUpload) {
                 confirmingUpload = true
             }
