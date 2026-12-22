@@ -135,7 +135,7 @@ data class FollowedStoreEntity(@PrimaryKey val url: String)
 @Entity(tableName = "sync_store")
 data class SyncStoreEntity(
     @PrimaryKey val url: String,
-    val token: String,
+    val token: String?,
     val storeUuid: String?,
     val storeRestoredAt: Long?,
     val lastSeq: Long,

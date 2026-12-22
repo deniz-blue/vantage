@@ -21,6 +21,9 @@ kotlin {
             api(libs.kotlinx.coroutines.core)
             api(libs.ktor.client.core)
             implementation(libs.markdown)
+            api(libs.oidc.core)
+            implementation(libs.ktor.client.content.negotiation)
+            implementation(libs.ktor.serialization.kotlinx.json)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

@@ -748,6 +748,6 @@ private fun SettingsHeading(text: String, top: Dp = Spacing.md) {
 }
 
 @Composable
-private fun SubpageRow(label: String, icon: ImageVector, supporting: String? = null, onClick: () -> Unit) {
+internal fun SubpageRow(label: String, icon: ImageVector, supporting: String? = null, onClick: () -> Unit) {
     ListRow(label, icon = icon, supporting = supporting, onClick = onClick, trailing = { Icon(AppIcons.ChevronRight) })
 }

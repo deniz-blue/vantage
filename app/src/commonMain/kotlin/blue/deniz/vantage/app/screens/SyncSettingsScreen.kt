@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,17 +20,24 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import blue.deniz.vantage.app.AppState
+import blue.deniz.vantage.app.BuildInfo
+import blue.deniz.vantage.app.Route
 import blue.deniz.vantage.app.collectAcrossSession
+import blue.deniz.vantage.app.rememberSignInPageOpener
 import blue.deniz.vantage.core.SmallsyncException
 import blue.deniz.vantage.storage.StoreSync
 import blue.deniz.vantage.storage.SyncStatus
+import blue.deniz.vantage.storage.signInProblemOf
 import blue.deniz.vantage.storage.syncProblemOf
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.ui.Button
+import blue.deniz.vantage.ui.Icon
+import blue.deniz.vantage.ui.IconSize
 import blue.deniz.vantage.ui.ListRow
 import blue.deniz.vantage.ui.ListSection
 import blue.deniz.vantage.ui.MenuItem
 import blue.deniz.vantage.ui.Spacing
+import blue.deniz.vantage.ui.Spinner
 import blue.deniz.vantage.ui.TextInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -59,16 +67,70 @@ private fun waitingChangesLabel(count: Int) = when (count) {
 fun SyncSettingsScreen(state: AppState) {
     val sync = state.storeSync ?: return
     val reading = collectAcrossSession("store sync status", sync) { sync.observeStatusReadings() }
+    val signIn = rememberSignInAction(state, sync)
     SettingsPage("Sync", onBack = { state.navigator.goBack() }) {
         when (val status = reading?.status) {
-            null -> if (reading != null) ConnectForm(sync)
-            else -> ConnectedRows(sync, status)
+            null -> if (reading != null) ProviderList(state, signIn)
+            else -> ConnectedRows(sync, status, signIn)
         }
     }
 }
 
 @Composable
-private fun ConnectForm(sync: StoreSync) {
+fun CustomSyncStoreScreen(state: AppState) {
+    val sync = state.storeSync ?: return
+    SettingsPage("Custom", onBack = { state.navigator.goBack() }) {
+        ConnectForm(sync, onConnected = { state.navigator.goBack() })
+    }
+}
+
+private class SignInAction(val isBusy: Boolean, val problem: String?, val start: (storeUrl: String) -> Unit)
+
+@Composable
+private fun rememberSignInAction(state: AppState, sync: StoreSync): SignInAction {
+    val scope = rememberCoroutineScope()
+    val openPage = rememberSignInPageOpener()
+    val progress by sync.signInProgress.collectAsState()
+    var starting by remember { mutableStateOf(false) }
+    var startProblem by remember { mutableStateOf<String?>(null) }
+    val isBusy = starting || progress.isFinishing
+    return SignInAction(isBusy, startProblem ?: progress.problem) { storeUrl ->
+        val redirectUri = state.signInRedirectUri
+        if (isBusy || redirectUri == null) return@SignInAction
+        starting = true
+        startProblem = null
+        scope.launch {
+            try {
+                if (!openPage(sync.startSignIn(storeUrl, redirectUri))) startProblem = "No browser"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failed: Exception) {
+                startProblem = signInProblemOf(failed)
+            } finally {
+                starting = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderList(state: AppState, signIn: SignInAction) {
+    ListSection {
+        ListRow(
+            storeLabel(BuildInfo.smallsyncProvider),
+            icon = AppIcons.Cloud,
+            supporting = signIn.problem,
+            color = if (signIn.problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            onClick = { signIn.start(BuildInfo.smallsyncProvider) },
+            leading = if (signIn.isBusy) ({ Spinner(IconSize.md, MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
+            trailing = { Icon(AppIcons.ExternalLink) },
+        )
+        SubpageRow("Custom", AppIcons.Database) { state.navigator.open(Route.CustomSyncStore) }
+    }
+}
+
+@Composable
+private fun ConnectForm(sync: StoreSync, onConnected: () -> Unit) {
     val scope = rememberCoroutineScope()
     var storeUrl by rememberSaveable { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
@@ -85,6 +147,7 @@ private fun ConnectForm(sync: StoreSync) {
         scope.launch {
             try {
                 sync.connect(storeUrl, token)
+                onConnected()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failed: Exception) {
@@ -128,7 +191,7 @@ private fun ConnectForm(sync: StoreSync) {
 }
 
 @Composable
-private fun ConnectedRows(sync: StoreSync, status: SyncStatus) {
+private fun ConnectedRows(sync: StoreSync, status: SyncStatus, signIn: SignInAction) {
     val scope = rememberCoroutineScope()
     var changingToken by rememberSaveable { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
@@ -161,13 +224,20 @@ private fun ConnectedRows(sync: StoreSync, status: SyncStatus) {
             supporting = status.summary(),
             color = if (status.problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
-        if (status.isTokenRefused) {
-            MenuItem("Change Token", onClick = { changingToken = !changingToken }, leadingIcon = AppIcons.Key)
-        } else {
-            MenuItem("Sync Now", onClick = { scope.launch { sync.sync() } }, leadingIcon = AppIcons.Refresh, busy = status.isSyncing)
+        when {
+            !status.isAccessRefused -> MenuItem("Sync Now", onClick = { scope.launch { sync.sync() } }, leadingIcon = AppIcons.Refresh, busy = status.isSyncing)
+            status.usesSignIn -> MenuItem(
+                "Sign In",
+                onClick = { signIn.start(status.storeUrl) },
+                leadingIcon = AppIcons.SignIn,
+                trailingIcon = AppIcons.ExternalLink,
+                supportingText = signIn.problem,
+                busy = signIn.isBusy,
+            )
+            else -> MenuItem("Change Token", onClick = { changingToken = !changingToken }, leadingIcon = AppIcons.Key)
         }
     }
-    if (changingToken && status.isTokenRefused) {
+    if (changingToken && status.isAccessRefused && !status.usesSignIn) {
         Column(Modifier.padding(horizontal = Spacing.md).padding(top = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             TextInput(
                 value = token,

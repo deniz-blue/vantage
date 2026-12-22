@@ -20,6 +20,8 @@ import blue.deniz.vantage.storage.StoreSync
 import blue.deniz.vantage.storage.VenueMaps
 import blue.deniz.vantage.core.SmallsyncClient
 import blue.deniz.vantage.storage.FollowedStoreSync
+import blue.deniz.vantage.core.SmallsyncOAuth
+import blue.deniz.vantage.storage.SmallsyncSessions
 import blue.deniz.vantage.storage.AddEventDocumentUriAndFollowedStores
 import blue.deniz.vantage.storage.MoveFolioEditTokensToCredentials
 import blue.deniz.vantage.storage.VantageDatabase
@@ -68,7 +70,8 @@ fun main() {
         CalendarLinkReader(client),
         FollowedStoreSync(store, SmallsyncClient(client)),
         deviceCalendars = null,
-        storeSync = StoreSync(database, store, SmallsyncClient(client)),
+        storeSync = StoreSync(database, store, SmallsyncClient(client), SmallsyncSessions(BrowserSecretStorage, SmallsyncOAuth(client))),
+        signInRedirectUri = window.location.origin + SIGN_IN_REDIRECT_PATH,
     )
     state.openLink(window.location.href)
     keepKeyboardFocusOnCompose()

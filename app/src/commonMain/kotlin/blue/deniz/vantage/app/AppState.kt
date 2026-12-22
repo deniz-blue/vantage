@@ -99,6 +99,7 @@ class AppState(
     val phoneCalendarCopy: PhoneCalendarCopy? = null,
     val backgroundChecks: BackgroundEventChecks? = null,
     val storeSync: StoreSync? = null,
+    val signInRedirectUri: String? = null,
     eventNotifier: EventNotifier? = null,
     val clock: Clock = Clock.System,
 ) {
@@ -539,11 +540,22 @@ class AppState(
         navigator.open(Route.EventDetails(id, openedFromCard = fromCard))
     }
 
+    private fun finishSignIn(redirectedTo: String) {
+        val sync = storeSync ?: return
+        navigator.switchTab(Route.Settings)
+        navigator.open(Route.SyncSettings)
+        appScope.launch { sync.finishSignIn(redirectedTo) }
+    }
+
     fun openSharedText(text: String) {
         navigator.open(Route.CreateEvent(sharedText = text))
     }
 
     fun openLink(url: String) {
+        if (url.substringBefore('?') == signInRedirectUri) {
+            finishSignIn(url)
+            return
+        }
         val route = parseUrl(url)?.let(AppSchemes::webAddressOf)?.let(::routeAtWebAddress) ?: return
         if (route is Route.Tab) navigator.switchTab(route) else navigator.open(route)
     }

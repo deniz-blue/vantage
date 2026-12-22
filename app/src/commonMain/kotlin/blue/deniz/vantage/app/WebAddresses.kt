@@ -8,12 +8,15 @@ import io.ktor.http.encodeURLPathPart
 import io.ktor.http.formUrlEncode
 import kotlinx.datetime.LocalDate
 
+const val SIGN_IN_REDIRECT_PATH = "/smallsync/signed-in"
+
 private val SETTINGS_PAGES = mapOf(
     "appearance" to Route.AppearanceSettings,
     "language-and-region" to Route.LanguageAndRegionSettings,
     "notifications" to Route.NotificationSettings,
     "backup" to Route.BackupSettings,
     "sync" to Route.SyncSettings,
+    "sync/custom" to Route.CustomSyncStore,
     "home" to Route.HomeSettings,
     "tags" to Route.TagSettings,
     "calendars" to Route.PhoneCalendarSettings,
@@ -38,7 +41,7 @@ val Route.webAddress: String?
         is Route.SharedListPage -> withQuery("/list", "name" to list.name, *list.events.map { "e" to EventsLink.shareLinkTo(it) }.toTypedArray())
         is Route.CreateEvent -> withQuery("/new", "text" to sharedText, "day" to day?.toString())
         Route.Setup -> "/setup"
-        Route.AppearanceSettings, Route.LanguageAndRegionSettings, Route.NotificationSettings, Route.BackupSettings, Route.SyncSettings,
+        Route.AppearanceSettings, Route.LanguageAndRegionSettings, Route.NotificationSettings, Route.BackupSettings, Route.SyncSettings, Route.CustomSyncStore,
         Route.HomeSettings, Route.TagSettings, Route.PhoneCalendarSettings, Route.FollowingSettings, Route.About, Route.DeveloperTools -> "/settings/" + SETTINGS_PAGES.entries.first { it.value == this }.key
         is Route.Feed -> when (val feed = feed) {
             is EventFeed.OpenEvntIndex -> withQuery("/feed", "type" to "index", "url" to feed.url)
@@ -73,7 +76,10 @@ fun routeAtWebAddress(url: Url): Route? {
             "settings" -> SETTINGS_PAGES[segments[1]]
             else -> null
         }
-        3 -> Route.EditEvent(segments[1]).takeIf { segments[0] == "event" && segments[2] == "edit" }
+        3 -> when (segments[0]) {
+            "settings" -> SETTINGS_PAGES["${segments[1]}/${segments[2]}"]
+            else -> Route.EditEvent(segments[1]).takeIf { segments[0] == "event" && segments[2] == "edit" }
+        }
         else -> null
     }
 }

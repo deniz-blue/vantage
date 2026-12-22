@@ -2,6 +2,7 @@ package blue.deniz.vantage.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.automirrored.outlined.Label
@@ -172,6 +173,7 @@ object AppIcons {
     val Cloud = Icons.Outlined.Cloud
     val CloudOff = Icons.Outlined.CloudOff
     val Key = Icons.Outlined.Key
+    val SignIn = Icons.AutoMirrored.Outlined.Login
     val Disconnect = Icons.AutoMirrored.Outlined.Logout
     val Fog = Icons.Outlined.Dehaze
     val Drizzle = Icons.Outlined.Grain

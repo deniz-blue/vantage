@@ -8,21 +8,27 @@ import blue.deniz.vantage.core.SmallsyncClient
 import blue.deniz.vantage.core.SmallsyncEntry
 import blue.deniz.vantage.core.SmallsyncException
 import blue.deniz.vantage.core.SmallsyncOperation
+import blue.deniz.vantage.core.SmallsyncSessionEndedException
+import blue.deniz.vantage.core.SmallsyncSignInException
 import blue.deniz.vantage.core.SmallsyncStoreInfo
 import blue.deniz.vantage.core.jsonPointerOf
 import blue.deniz.vantage.core.patched
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -40,16 +46,19 @@ data class SyncStatus(
     val lastSyncedAt: Instant?,
     val isSyncing: Boolean,
     val problem: String?,
-    val isTokenRefused: Boolean,
+    val isAccessRefused: Boolean,
+    val usesSignIn: Boolean,
     val waitingChanges: Int,
     val syncedEvents: Int,
     val syncedTags: Int,
 )
 
+data class SignInProgress(val isFinishing: Boolean = false, val problem: String? = null)
+
 private data class SyncActivity(
     val isSyncing: Boolean = false,
     val problem: String? = null,
-    val isTokenRefused: Boolean = false,
+    val isAccessRefused: Boolean = false,
     val waitingChanges: Int = 0,
 )
 
@@ -66,11 +75,14 @@ class StoreSync(
     private val database: VantageDatabase,
     private val store: EventStore,
     private val client: SmallsyncClient,
+    private val sessions: SmallsyncSessions,
     private val clock: Clock = Clock.System,
 ) {
     private val dao get() = database.sync()
     private val running = Mutex()
     private val activity = MutableStateFlow(SyncActivity())
+    private val progress = MutableStateFlow(SignInProgress())
+    val signInProgress: StateFlow<SignInProgress> = progress.asStateFlow()
 
     fun observeStatus(): Flow<SyncStatus?> =
         combine(dao.observeStore(), dao.observeRecordCounts(), activity) { connection, counts, activity ->
@@ -81,7 +93,8 @@ class StoreSync(
                 lastSyncedAt = connection.lastSyncedAt,
                 isSyncing = activity.isSyncing,
                 problem = activity.problem,
-                isTokenRefused = activity.isTokenRefused,
+                isAccessRefused = activity.isAccessRefused,
+                usesSignIn = connection.token == null,
                 waitingChanges = activity.waitingChanges,
                 syncedEvents = countByType[VantageRecordTypes.EVENT] ?: 0,
                 syncedTags = countByType[VantageRecordTypes.TAG] ?: 0,
@@ -95,13 +108,34 @@ class StoreSync(
         val access = SmallsyncAccess(storeUrl, trimmedToken)
         client.describeStore(access)
         running.withLock {
-            database.withWriteTransaction {
-                dao.deleteStore()
-                dao.deleteAllRecords()
-                dao.saveStore(SyncStoreEntity(access.normalizedStoreUrl, trimmedToken, storeUuid = null, storeRestoredAt = null, lastSeq = 0, lastSyncedAt = null))
-            }
-            activity.value = SyncActivity()
+            replaceConnection(access.normalizedStoreUrl, trimmedToken)
+            sessions.end()
         }
+        sync()
+    }
+
+    suspend fun startSignIn(storeUrl: String, redirectUri: String): String {
+        progress.value = SignInProgress()
+        return sessions.startSignIn(storeUrl, redirectUri)
+    }
+
+    suspend fun finishSignIn(redirectedTo: String) {
+        progress.value = SignInProgress(isFinishing = true)
+        try {
+            running.withLock {
+                val storeUrl = sessions.finishSignIn(redirectedTo)
+                val connection = dao.store()
+                if (connection == null || connection.url != storeUrl || connection.token != null) replaceConnection(storeUrl, token = null)
+                activity.value = SyncActivity()
+            }
+        } catch (cancelled: CancellationException) {
+            progress.value = SignInProgress()
+            throw cancelled
+        } catch (failed: Exception) {
+            progress.value = SignInProgress(problem = signInProblemOf(failed))
+            return
+        }
+        progress.value = SignInProgress()
         sync()
     }
 
@@ -112,12 +146,16 @@ class StoreSync(
         sync()
     }
 
-    suspend fun disconnect() = running.withLock {
-        database.withWriteTransaction {
-            dao.deleteStore()
-            dao.deleteAllRecords()
+    suspend fun disconnect(): Unit = running.withLock {
+        withContext(NonCancellable) {
+            database.withWriteTransaction {
+                dao.deleteStore()
+                dao.deleteAllRecords()
+            }
+            activity.value = SyncActivity()
+            progress.value = SignInProgress()
+            sessions.end()
         }
-        activity.value = SyncActivity()
     }
 
     suspend fun sync() = running.withLock {
@@ -125,18 +163,44 @@ class StoreSync(
         activity.update { it.copy(isSyncing = true) }
         try {
             var rounds = 0
-            while (rounds < MAX_ROUNDS && syncRound()) rounds++
+            var hasRenewedAccess = false
+            while (rounds < MAX_ROUNDS) {
+                try {
+                    if (!syncRound()) break
+                    rounds++
+                } catch (refused: SmallsyncException) {
+                    if (!refused.isTokenRefused || hasRenewedAccess || !expireAccessToken()) throw refused
+                    hasRenewedAccess = true
+                }
+            }
             activity.value = SyncActivity()
         } catch (cancelled: CancellationException) {
             activity.update { it.copy(isSyncing = false) }
             throw cancelled
         } catch (failed: Exception) {
+            val isAccessRefused = failed is SmallsyncSessionEndedException || (failed as? SmallsyncException)?.isTokenRefused == true
             activity.value = SyncActivity(
-                problem = syncProblemOf(failed),
-                isTokenRefused = (failed as? SmallsyncException)?.isTokenRefused == true,
+                problem = if (isAccessRefused && dao.store()?.token == null) "Signed Out" else syncProblemOf(failed),
+                isAccessRefused = isAccessRefused,
                 waitingChanges = countWaitingChanges(),
             )
         }
+    }
+
+    private suspend fun replaceConnection(storeUrl: String, token: String?) {
+        database.withWriteTransaction {
+            dao.deleteStore()
+            dao.deleteAllRecords()
+            dao.saveStore(SyncStoreEntity(storeUrl, token, storeUuid = null, storeRestoredAt = null, lastSeq = 0, lastSyncedAt = null))
+        }
+        activity.value = SyncActivity()
+    }
+
+    private suspend fun expireAccessToken(): Boolean {
+        val connection = dao.store() ?: return false
+        if (connection.token != null) return false
+        sessions.expireAccessToken(connection.url)
+        return true
     }
 
     private suspend fun countWaitingChanges(): Int {
@@ -150,7 +214,7 @@ class StoreSync(
 
     private suspend fun syncRound(): Boolean {
         var connection = dao.store() ?: return false
-        val access = SmallsyncAccess(connection.url, connection.token)
+        val access = SmallsyncAccess(connection.url, connection.token ?: sessions.accessToken(connection.url))
         val info = client.describeStore(access)
         val pullsFromStart = connection.lastSyncedAt?.let { clock.now() - it > PULL_FROM_START_AFTER } == true
         val isDifferentHistory = info.uuid != connection.storeUuid || info.restoredAt != connection.storeRestoredAt
@@ -231,6 +295,11 @@ fun syncProblemOf(failed: Exception): String = when {
     failed is SmallsyncException && failed.isTokenRefused -> "Token refused"
     failed is SmallsyncException -> failed.message ?: "The store answered ${failed.status}"
     else -> failed.message ?: "Can't reach the store"
+}
+
+fun signInProblemOf(failed: Exception): String = when (failed) {
+    is SmallsyncSignInException -> failed.message.orEmpty()
+    else -> "Sign-in failed"
 }
 
 private fun writeOrder(type: String, isRemoval: Boolean): Int {

@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +43,8 @@ import blue.deniz.vantage.core.PlaceSearch
 import blue.deniz.vantage.core.WeatherForecasts
 import blue.deniz.vantage.storage.EventStore
 import blue.deniz.vantage.storage.FollowedStoreSync
+import blue.deniz.vantage.core.SmallsyncOAuth
+import blue.deniz.vantage.storage.SmallsyncSessions
 import blue.deniz.vantage.storage.AddEventDocumentUriAndFollowedStores
 import blue.deniz.vantage.storage.MoveFolioEditTokensToCredentials
 import blue.deniz.vantage.storage.VantageDatabase
@@ -63,6 +66,21 @@ actual fun rememberShareText(): (String) -> Unit {
         { text ->
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
             context.startActivity(Intent.createChooser(send, null))
+        }
+    }
+}
+
+@Composable
+actual fun rememberSignInPageOpener(): (String) -> Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        { url ->
+            try {
+                CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            }
         }
     }
 }
@@ -188,7 +206,8 @@ fun createAppState(context: Context, backgroundChecks: BackgroundEventChecks? = 
         AndroidDeviceCalendars(context),
         AndroidPhoneCalendarCopy(context),
         backgroundChecks,
-        storeSync = StoreSync(database, store, SmallsyncClient(client)),
+        storeSync = StoreSync(database, store, SmallsyncClient(client), SmallsyncSessions(KeystoreSecretStorage(context), SmallsyncOAuth(client))),
+        signInRedirectUri = "${context.packageName}:$SIGN_IN_REDIRECT_PATH",
         eventNotifier = AndroidEventNotifier(context),
     )
 }

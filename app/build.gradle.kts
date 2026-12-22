@@ -9,6 +9,7 @@ val generateBuildInfo = tasks.register<GenerateBuildInfo>("generateBuildInfo") {
     versionName.set(providers.gradleProperty("vantage.versionName"))
     versionCode.set(providers.gradleProperty("vantage.versionCode").map { it.toInt() })
     commit.set(providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }.standardOutput.asText.map { it.trim() })
+    smallsyncProvider.set(providers.gradleProperty("vantage.smallsyncProvider"))
     outputDir.set(layout.buildDirectory.dir("generated/buildInfo/commonMain/kotlin"))
 }
 
@@ -54,6 +55,8 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.work.runtime)
             implementation(libs.maplibre.compose)
+            implementation(libs.androidx.browser)
+            implementation(libs.tink.android)
             runtimeOnly(libs.maplibre.compose.runtime.opengl)
         }
         wasmJsMain.dependencies {
@@ -75,6 +78,9 @@ abstract class GenerateBuildInfo : DefaultTask() {
     @get:Input
     abstract val commit: Property<String>
 
+    @get:Input
+    abstract val smallsyncProvider: Property<String>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -90,6 +96,7 @@ abstract class GenerateBuildInfo : DefaultTask() {
                 const val versionName = "${versionName.get()}"
                 const val versionCode = ${versionCode.get()}
                 const val commit = "${commit.get()}"
+                const val smallsyncProvider = "${smallsyncProvider.get()}"
             }
             """.trimIndent() + "\n",
         )

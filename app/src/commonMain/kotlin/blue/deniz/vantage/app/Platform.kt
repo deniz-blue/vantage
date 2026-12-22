@@ -11,6 +11,9 @@ import androidx.compose.material3.CalendarLocale
 expect fun rememberShareText(): (String) -> Unit
 
 @Composable
+expect fun rememberSignInPageOpener(): (String) -> Boolean
+
+@Composable
 expect fun rememberSendEditReply(): (EventsLink.EditReply) -> Unit
 
 @Composable

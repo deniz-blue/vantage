@@ -106,6 +106,7 @@ import blue.deniz.vantage.app.screens.AppearanceSettingsScreen
 import blue.deniz.vantage.app.screens.LanguageAndRegionSettingsScreen
 import blue.deniz.vantage.app.screens.NotificationSettingsScreen
 import blue.deniz.vantage.app.screens.BackupSettingsScreen
+import blue.deniz.vantage.app.screens.CustomSyncStoreScreen
 import blue.deniz.vantage.app.screens.SyncSettingsScreen
 import blue.deniz.vantage.app.screens.SetupScreen
 import blue.deniz.vantage.app.screens.SettingsScreen
@@ -243,6 +244,7 @@ fun VantageApp(state: AppState) {
                                                     Route.NotificationSettings -> NotificationSettingsScreen(state)
                                                     Route.BackupSettings -> BackupSettingsScreen(state)
                                                     Route.SyncSettings -> SyncSettingsScreen(state)
+                                                    Route.CustomSyncStore -> CustomSyncStoreScreen(state)
                                                     Route.Setup -> SetupScreen(state)
                                                     Route.HomeSettings -> HomeSettingsScreen(state)
                                                     Route.TagSettings -> TagSettingsScreen(state)

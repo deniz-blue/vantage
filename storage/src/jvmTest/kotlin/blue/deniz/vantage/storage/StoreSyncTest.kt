@@ -8,6 +8,7 @@ import blue.deniz.vantage.core.EventFormat
 import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.FolioClient
 import blue.deniz.vantage.core.SmallsyncClient
+import blue.deniz.vantage.core.SmallsyncOAuth
 import blue.deniz.vantage.core.ResolvedEvent
 import blue.deniz.vantage.core.SmallsyncException
 import blue.deniz.vantage.core.SubscribedCalendar
@@ -20,8 +21,11 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -47,6 +51,7 @@ import kotlin.uuid.Uuid
 private const val STORE = "https://sync.test/deniz/"
 private const val TOKEN = "t0k"
 private const val WEB_EVENT = "https://events.test/party.evnt.json"
+private const val REDIRECT_URI = "lt.tsx.vantage:/smallsync/signed-in"
 
 private class FakeStore {
     private class Row(val seq: Long, val op: String, val type: String, val id: String, val value: JsonElement?)
@@ -111,10 +116,14 @@ private class FakeStore {
         return error
     }
 
-    fun MockRequestHandleScope.answer(request: HttpRequestData) = when {
+    val signIn = FakeSignInServer(STORE)
+
+    fun MockRequestHandleScope.answer(request: HttpRequestData) = with(signIn) { answerSignIn(request) } ?: answerStore(request)
+
+    private fun MockRequestHandleScope.answerStore(request: HttpRequestData) = when {
         request.url.toString() == WEB_EVENT -> respond(webEvent)
         !request.url.toString().startsWith(STORE) -> respond("", HttpStatusCode.NotFound)
-        request.headers[HttpHeaders.Authorization] != "Bearer $TOKEN" ->
+        request.headers[HttpHeaders.Authorization] != "Bearer $TOKEN" && !signIn.accepts(request.headers[HttpHeaders.Authorization]) ->
             respond("""{"error":"unauthorized","message":"bad token"}""", HttpStatusCode.Unauthorized)
         request.url.encodedPath.endsWith("/pull") -> {
             val since = request.url.parameters["since"]!!.toLong()
@@ -167,7 +176,8 @@ private class Device(server: FakeStore) {
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()
     val store = EventStore(database, EventResolver(EventFetcher(client)), FolioClient(client, "https://folio.test"))
-    val sync = StoreSync(database, store, SmallsyncClient(client))
+    val secrets = MemorySecretStorage()
+    val sync = StoreSync(database, store, SmallsyncClient(client), SmallsyncSessions(secrets, SmallsyncOAuth(client)))
 
     suspend fun names(): List<String> = store.observeList().first().mapNotNull { it.data?.name?.get("en") }.sorted()
 }
@@ -389,7 +399,7 @@ class StoreSyncTest {
         phone.sync.sync()
 
         val status = assertNotNull(phone.sync.observeStatus().first())
-        assertTrue(status.isTokenRefused)
+        assertTrue(status.isAccessRefused)
         assertEquals("Token refused", status.problem)
         assertEquals(1, status.waitingChanges)
     }
@@ -462,5 +472,105 @@ class StoreSyncTest {
             assertEquals(setOf("Phone tag", "Laptop tag"), device.store.observeTagsOf(device.store.observeList().first().single().id!!).first().map { it.name }.toSet())
         }
         assertEquals(1, server.ids(VantageRecordTypes.EVENT).size)
+    }
+
+    private suspend fun Device.signIn() = sync.finishSignIn(server.signIn.approve(sync.startSignIn(STORE, REDIRECT_URI)))
+
+    private suspend fun Device.status() = assertNotNull(sync.observeStatus().first())
+
+    @Test
+    fun signingInSyncsWithoutAStoredToken() = runTest {
+        phone.store.addLocal(made("Signed in"))
+        phone.signIn()
+
+        assertEquals(1, server.ids(VantageRecordTypes.EVENT).size)
+        assertNull(phone.database.sync().store()!!.token)
+        assertTrue(phone.status().usesSignIn)
+        assertNull(phone.status().problem)
+        assertEquals(SignInProgress(), phone.sync.signInProgress.value)
+    }
+
+    @Test
+    fun aRefusedAccessTokenIsRenewedOnceAndTheNextRenewalUsesTheNewRefreshToken() = runTest {
+        phone.signIn()
+        server.signIn.expireAccessTokens()
+        phone.store.addLocal(made("After an hour"))
+        phone.sync.sync()
+        server.signIn.expireAccessTokens()
+        phone.store.addLocal(made("After two hours"))
+        phone.sync.sync()
+
+        assertEquals(2, server.signIn.renewals)
+        assertEquals(2, server.ids(VantageRecordTypes.EVENT).size)
+        assertNull(phone.status().problem)
+    }
+
+    @Test
+    fun aDeadSignInShowsSignedOutAndSigningInAgainCarriesOn() = runTest {
+        phone.store.addTag("Uni")
+        phone.signIn()
+        server.signIn.endSession()
+        phone.store.addTag("Home")
+        phone.sync.sync()
+
+        assertEquals("Signed Out", phone.status().problem)
+        assertTrue(phone.status().isAccessRefused)
+        assertEquals(1, phone.status().waitingChanges)
+        phone.sync.sync()
+        assertEquals("Signed Out", phone.status().problem)
+
+        server.pullsFromStart = 0
+        phone.signIn()
+        assertNull(phone.status().problem)
+        assertEquals(2, server.ids(VantageRecordTypes.TAG).size)
+        assertEquals(0, server.pullsFromStart)
+    }
+
+    @Test
+    fun disconnectingRevokesTheSignInAndForgetsIt() = runTest {
+        phone.signIn()
+        phone.sync.disconnect()
+
+        assertEquals(1, server.signIn.revocations)
+        assertEquals(emptyMap(), phone.secrets.values.filterKeys { it == "smallsyncSession" })
+        assertNull(phone.sync.observeStatus().first())
+    }
+
+    @Test
+    fun disconnectingFromAScreenThatClosesStillRevokes() = runTest {
+        phone.signIn()
+        val disconnecting = launch(start = CoroutineStart.UNDISPATCHED) { phone.sync.disconnect() }
+        disconnecting.cancel()
+        disconnecting.join()
+
+        assertEquals(1, server.signIn.revocations)
+        assertNull(phone.sync.observeStatus().first())
+    }
+
+    @Test
+    fun connectingWithATokenForgetsAnEarlierSignIn() = runTest {
+        phone.signIn()
+        phone.sync.connect(STORE, TOKEN)
+
+        assertEquals(1, server.signIn.revocations)
+        assertEquals(TOKEN, phone.database.sync().store()!!.token)
+    }
+
+    @Test
+    fun aCancelledSignInLeavesNothingConnected() = runTest {
+        val state = Url(phone.sync.startSignIn(STORE, REDIRECT_URI)).parameters["state"]
+        phone.sync.finishSignIn("$REDIRECT_URI?error=access_denied&state=$state")
+
+        assertEquals("Sign-in cancelled", phone.sync.signInProgress.value.problem)
+        assertNull(phone.sync.observeStatus().first())
+    }
+
+    @Test
+    fun aReplyToAnotherSignInIsRefused() = runTest {
+        phone.sync.startSignIn(STORE, REDIRECT_URI)
+        phone.sync.finishSignIn("$REDIRECT_URI?code=stolen&state=other")
+
+        assertEquals("Sign-in expired", phone.sync.signInProgress.value.problem)
+        assertNull(phone.sync.observeStatus().first())
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import blue.deniz.vantage.core.MapPlace
+import blue.deniz.vantage.storage.SecretStorage
 import blue.deniz.vantage.core.EventsLink
 import kotlinx.serialization.json.Json
 import org.jetbrains.skia.ColorAlphaType
@@ -64,6 +65,20 @@ private fun goToAddress(url: String) {
 
 private fun sendEditReply(reply: EventsLink.EditReply) {
     if (!replyToOpener(EventsLink.replyMessageFor(reply), reply.request.returnUrl)) goToAddress(EventsLink.returnLinkFor(reply))
+}
+
+@Composable
+actual fun rememberSignInPageOpener(): (String) -> Boolean = remember {
+    { url ->
+        goToAddress(url)
+        true
+    }
+}
+
+object BrowserSecretStorage : SecretStorage {
+    override suspend fun read(key: String) = BrowserLocalStorage.read(key)
+
+    override suspend fun write(key: String, value: String?) = BrowserLocalStorage.write(key, value)
 }
 
 @Composable
