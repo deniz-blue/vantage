@@ -2,6 +2,7 @@ package blue.deniz.vantage.app.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,7 @@ import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.app.ui.addressLine
 import blue.deniz.vantage.app.ui.addressLineWithFlag
 import blue.deniz.vantage.app.ui.SpotPreviewMap
+import blue.deniz.vantage.app.ui.RefreshedVenueMap
 import blue.deniz.vantage.app.ui.rememberRefreshedVenueMap
 import blue.deniz.vantage.ui.BottomSheet
 import blue.deniz.vantage.ui.ControlHeight
@@ -45,6 +47,7 @@ import blue.deniz.vantage.app.ui.contentLayoutDirection
 import blue.deniz.vantage.ui.Icon
 import blue.deniz.vantage.ui.IconOverLabelButton
 import blue.deniz.vantage.ui.IconSize
+import blue.deniz.vantage.ui.Spinner
 import blue.deniz.vantage.ui.ListRow
 import blue.deniz.vantage.ui.dividerAboveInListSection
 import blue.deniz.vantage.ui.ListRowPadding
@@ -98,7 +101,7 @@ private enum class VenuePage { Maps, Copy }
 @Composable
 private fun VenueDetails(
     venue: Venue,
-    venueMap: VenueMap?,
+    venueMap: RefreshedVenueMap,
     name: String?,
     addressLine: String?,
     otherEventsHere: Int,
@@ -120,10 +123,13 @@ private fun VenueDetails(
         null -> {
             venue.coordinates?.let {
                 val height = if (venue.mapSource == null) MAP_PREVIEW_HEIGHT else VENUE_MAP_PREVIEW_HEIGHT
-                VenueMapPreview(it, venueMap, name ?: addressLine ?: "Unnamed Place", height, onOpenMaps = { openInMaps?.invoke() })
+                VenueMapPreview(it, venueMap.map, name ?: addressLine ?: "Unnamed Place", height, onOpenMaps = { openInMaps?.invoke() })
             }
             Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SheetTitle(name ?: addressLine ?: "Unnamed Place")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SheetTitle(name ?: addressLine ?: "Unnamed Place", Modifier.weight(1f))
+                    AnimatedVisibility(venueMap.isDownloadingFirstCopy) { Spinner(IconSize.md, MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
                 if (name != null) addressLine?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
             }
             VenueButtons(copyOptions, onOpenMaps = openInMaps, onOpenCopyPage = { page = VenuePage.Copy })

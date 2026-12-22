@@ -1,8 +1,12 @@
 package blue.deniz.vantage.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VectorizedAnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -106,6 +110,10 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -116,6 +124,8 @@ private const val BEHIND_SHEET_SCALE = 0.94f
 private val BehindSheetCornerRadius = 16.dp
 private const val MAX_STRETCH = 0.2f
 private val SheetMotion = spring<Float>(stiffness = Spring.StiffnessMediumLow)
+private val SheetMotionNaturalFrequency = sqrt(Spring.StiffnessMediumLow)
+private val FINGER_LIFT_STAYS_RECENT = 200.milliseconds
 
 private fun openBottomSheetHeight(screenHeight: Dp, contentHeight: Dp): Dp =
     minOf(contentHeight, screenHeight * OPEN_HEIGHT_SCREEN_FRACTION)
@@ -137,6 +147,61 @@ private class OpenBottomSheets {
 }
 
 private val LocalOpenBottomSheets = staticCompositionLocalOf { OpenBottomSheets() }
+
+private class FingerLiftVelocity {
+    private var velocityY = 0f
+    private var liftedAt: TimeMark? = null
+
+    fun takeRecent(): Float? {
+        val lifted = liftedAt ?: return null
+        liftedAt = null
+        return velocityY.takeIf { lifted.elapsedNow() < FINGER_LIFT_STAYS_RECENT }
+    }
+
+    suspend fun PointerInputScope.watch() = awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val velocity = VelocityTracker()
+        velocity.addPointerInputChange(down)
+        while (true) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+            velocity.addPointerInputChange(change)
+            if (!change.pressed) {
+                velocityY = velocity.calculateVelocity().y
+                liftedAt = TimeSource.Monotonic.markNow()
+                break
+            }
+        }
+    }
+}
+
+private val LocalFingerLiftVelocity = staticCompositionLocalOf { FingerLiftVelocity() }
+
+private class SheetMotionFromFingerLift(private val fingerLift: FingerLiftVelocity) : AnimationSpec<Float> {
+    override fun <V : AnimationVector> vectorize(converter: TwoWayConverter<Float, V>): VectorizedAnimationSpec<V> {
+        val motion = SheetMotion.vectorize(converter)
+        val liftVelocity = fingerLift.takeRecent()
+        return object : VectorizedAnimationSpec<V> by motion {
+            private fun startVelocity(from: V, to: V, otherwise: V): V {
+                val distance = converter.convertFromVector(to) - converter.convertFromVector(from)
+                if (liftVelocity == null || liftVelocity * distance <= 0f) return otherwise
+                val fastestWithoutOvershoot = abs(distance) * SheetMotionNaturalFrequency
+                return converter.convertToVector(liftVelocity.coerceIn(-fastestWithoutOvershoot, fastestWithoutOvershoot))
+            }
+
+            override fun getValueFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V): V =
+                motion.getValueFromNanos(playTimeNanos, initialValue, targetValue, startVelocity(initialValue, targetValue, initialVelocity))
+
+            override fun getVelocityFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V): V =
+                motion.getVelocityFromNanos(playTimeNanos, initialValue, targetValue, startVelocity(initialValue, targetValue, initialVelocity))
+
+            override fun getDurationNanos(initialValue: V, targetValue: V, initialVelocity: V): Long =
+                motion.getDurationNanos(initialValue, targetValue, startVelocity(initialValue, targetValue, initialVelocity))
+
+            override fun getEndVelocity(initialValue: V, targetValue: V, initialVelocity: V): V =
+                motion.getEndVelocity(initialValue, targetValue, startVelocity(initialValue, targetValue, initialVelocity))
+        }
+    }
+}
 
 @Stable
 private class PagesAboveSheets {
@@ -168,8 +233,9 @@ fun rememberAnyBottomSheetOpen(): State<Boolean> {
 fun BottomSheetHost(aboveSheets: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     val openSheets = remember { OpenBottomSheets() }
     val pages = remember { PagesAboveSheets() }
-    CompositionLocalProvider(LocalOpenBottomSheets provides openSheets, LocalPagesAboveSheets provides pages) {
-        Box(Modifier.fillMaxSize()) {
+    val fingerLift = remember { FingerLiftVelocity() }
+    CompositionLocalProvider(LocalOpenBottomSheets provides openSheets, LocalPagesAboveSheets provides pages, LocalFingerLiftVelocity provides fingerLift) {
+        Box(Modifier.fillMaxSize().pointerInput(fingerLift) { with(fingerLift) { watch() } }) {
             DrawerHost(Modifier.fillMaxSize().background(Color.Black)) {
                 Box(
                     Modifier.fillMaxSize().graphicsLayer {
@@ -272,6 +338,7 @@ fun BottomSheetFrame(visible: Boolean, onDismiss: () -> Unit, body: @Composable 
     val keyboardTarget = WindowInsets.keyboardTarget
     val density = LocalDensity.current
     var keyboardHeightWhenClosing by remember { mutableStateOf<Int?>(null) }
+    val fingerLift = LocalFingerLiftVelocity.current
     val sheet = remember {
         UnstyledDrawerState(
             initialValue = if (visible) BottomSheetHeight.Open else BottomSheetHeight.Closed,
@@ -280,7 +347,7 @@ fun BottomSheetFrame(visible: Boolean, onDismiss: () -> Unit, body: @Composable 
                 BottomSheetHeight.Open at DrawerSnapPoint(::openBottomSheetHeight)
                 BottomSheetHeight.Expanded at DrawerSnapPoint.ContentSize
             },
-            animationSpec = SheetMotion,
+            animationSpec = SheetMotionFromFingerLift(fingerLift),
             confirmValueChange = { change ->
                 if (change.targetValue == BottomSheetHeight.Closed && currentVisible) currentOnDismiss()
                 true

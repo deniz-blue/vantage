@@ -9,17 +9,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import blue.deniz.vantage.core.GROUND_LEVEL
 import blue.deniz.vantage.core.VenueMap
+import blue.deniz.vantage.core.VenueMapSource
+import blue.deniz.vantage.core.mapSource
 import blue.deniz.vantage.storage.VenueMaps
 import directory.evnt.Venue
 
+data class RefreshedVenueMap(val map: VenueMap?, val isDownloadingFirstCopy: Boolean)
+
 @Composable
-fun rememberRefreshedVenueMap(venueMaps: VenueMaps, venue: Venue, eventId: String?): VenueMap? {
-    var shown by remember(venue, eventId) { mutableStateOf<VenueMap?>(null) }
+fun rememberRefreshedVenueMap(venueMaps: VenueMaps, venue: Venue, eventId: String?): RefreshedVenueMap {
+    var refreshed by remember(venue, eventId) { mutableStateOf(RefreshedVenueMap(null, venue.mapSource is VenueMapSource.Download)) }
     LaunchedEffect(venueMaps, venue, eventId) {
-        shown = venueMaps.readWithoutNetwork(venue)
-        venueMaps.download(venue, eventId)?.let { shown = it }
+        val kept = venueMaps.readWithoutNetwork(venue)
+        refreshed = RefreshedVenueMap(kept, kept == null && venue.mapSource is VenueMapSource.Download)
+        refreshed = RefreshedVenueMap(venueMaps.download(venue, eventId) ?: kept, false)
     }
-    return shown
+    return refreshed
 }
 
 @Composable
