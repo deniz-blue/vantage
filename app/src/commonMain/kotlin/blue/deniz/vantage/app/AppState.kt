@@ -140,6 +140,8 @@ class AppState(
         private set
     private var phoneCalendarCopying: Job? = null
 
+    fun retryUpload(eventId: String): Job = appScope.launch { loadCatching { store.retryUpload(eventId) } }
+
     init {
         store.testEventsShown = settings.testEventsShown
         if (settings.notifiesAboutChanges) backgroundChecks?.schedule()

@@ -230,6 +230,7 @@ private fun AgendaCardBox(
 private fun AgendaTitleLine(event: ResolvedEvent, preferredLanguages: List<String>, changeLabel: String?, fallbackTitle: String?) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         EventTitle(event, preferredLanguages, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = AGENDA_TITLE_MAX_LINES, fallbackTitle = fallbackTitle)
+        PendingUploadIcon(event.id)
         if (event.error != null) {
             Icon(AppIcons.AlertTriangle, Modifier.semantics { contentDescription = "Has an Error" }, size = IconSize.xs, tint = MaterialTheme.colorScheme.error)
         }

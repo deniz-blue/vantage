@@ -442,7 +442,7 @@ class EventStore(
 
     fun observePendingUpload(eventId: String): Flow<PendingUploadEntity?> = pendingUploads.observe(eventId)
 
-    fun observePendingUploadIds(): Flow<Set<String>> = pendingUploads.observeEventIds().map { it.toSet() }
+    fun observePendingUploads(): Flow<List<PendingUploadEntity>> = pendingUploads.observeAll()
 
     fun observeUploadsToRetry(): Flow<Set<String>> = pendingUploads.observeEventIdsToRetry().map { it.toSet() }
 

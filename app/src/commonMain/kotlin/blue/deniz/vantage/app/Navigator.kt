@@ -31,6 +31,7 @@ sealed interface Route {
     data object LanguageAndRegionSettings : Route
     data object NotificationSettings : Route
     data object BackupSettings : Route
+    data object Uploads : Route
     data object SyncSettings : Route
     data object CustomSyncStore : Route
     data object Setup : Route

@@ -83,6 +83,7 @@ import blue.deniz.vantage.app.contentLanguage
 import blue.deniz.vantage.ui.AppIcons
 import blue.deniz.vantage.app.ThemeAccent
 import blue.deniz.vantage.ui.BottomSheet
+import blue.deniz.vantage.app.ui.LocalPendingUploads
 import blue.deniz.vantage.app.ui.MapCredits
 import blue.deniz.vantage.app.ui.accentColor
 import blue.deniz.vantage.app.ui.isWallpaperAccentAvailable
@@ -163,6 +164,16 @@ fun SettingsScreen(state: AppState) {
                     else -> "${storeLabel(status.storeUrl).substringBefore('/')} · ${status.problem ?: if (status.lastSyncedAt == null) "Not Synced Yet" else "Up to Date"}"
                 },
             ) { state.navigator.open(Route.SyncSettings) }
+        }
+        val uploads = LocalPendingUploads.current.values
+        if (uploads.isNotEmpty()) {
+            val refused = uploads.count { it.isStuck }
+            val waiting = uploads.size - refused
+            SubpageRow(
+                "Uploads",
+                AppIcons.WorldUpload,
+                supporting = listOfNotNull("$waiting Waiting".takeIf { waiting > 0 }, "$refused Refused".takeIf { refused > 0 }).joinToString(" · "),
+            ) { state.navigator.open(Route.Uploads) }
         }
         SubpageRow("Backup", AppIcons.Database) { state.navigator.open(Route.BackupSettings) }
 

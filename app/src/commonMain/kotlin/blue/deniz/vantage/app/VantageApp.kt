@@ -5,6 +5,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.runtime.collectAsState
 import blue.deniz.vantage.ui.Backdrop
 import blue.deniz.vantage.ui.ClearFocusWhenKeyboardCloses
 import blue.deniz.vantage.ui.LocalKeyboardDrag
@@ -108,6 +109,8 @@ import blue.deniz.vantage.app.screens.NotificationSettingsScreen
 import blue.deniz.vantage.app.screens.BackupSettingsScreen
 import blue.deniz.vantage.app.screens.CustomSyncStoreScreen
 import blue.deniz.vantage.app.screens.SyncSettingsScreen
+import blue.deniz.vantage.app.screens.UploadsScreen
+import blue.deniz.vantage.app.ui.LocalPendingUploads
 import blue.deniz.vantage.app.screens.SetupScreen
 import blue.deniz.vantage.app.screens.SettingsScreen
 import blue.deniz.vantage.app.screens.TagSettingsScreen
@@ -123,6 +126,7 @@ import blue.deniz.vantage.app.ui.accentColor
 import blue.deniz.vantage.ui.SystemBackHandler
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.map
 
 sealed interface AddedEvent {
     data class Added(val id: String) : AddedEvent
@@ -196,7 +200,8 @@ fun VantageApp(state: AppState) {
         if (!state.settings.setupFinished && navigator.current is Route.Tab) navigator.open(Route.Setup)
     }
     val tabBackdrop = rememberBackdrop()
-    CompositionLocalProvider(LocalSessionValues provides sessionValues, LocalKeyboardDrag provides keyboardDrag) {
+    val pendingUploads by remember(state) { state.store.observePendingUploads().map { uploads -> uploads.associateBy { it.eventId } } }.collectAsState(emptyMap())
+    CompositionLocalProvider(LocalSessionValues provides sessionValues, LocalKeyboardDrag provides keyboardDrag, LocalPendingUploads provides pendingUploads) {
         VantageTheme(accentColor(state.settings.themeAccent, isSystemInDarkTheme()), state.settings.fontSizes) {
             KeyboardShortcutHost(onShortcut = state::handleShortcut) {
                 BottomSheetHost(aboveSheets = { SnackbarsOutsideTabBar(state, onTab = navigator.current is Route.Tab) }) {
@@ -243,6 +248,7 @@ fun VantageApp(state: AppState) {
                                                     Route.LanguageAndRegionSettings -> LanguageAndRegionSettingsScreen(state)
                                                     Route.NotificationSettings -> NotificationSettingsScreen(state)
                                                     Route.BackupSettings -> BackupSettingsScreen(state)
+                                                    Route.Uploads -> UploadsScreen(state)
                                                     Route.SyncSettings -> SyncSettingsScreen(state)
                                                     Route.CustomSyncStore -> CustomSyncStoreScreen(state)
                                                     Route.Setup -> SetupScreen(state)

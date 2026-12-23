@@ -344,8 +344,8 @@ interface PendingUploadDao {
     @Query("SELECT * FROM pending_uploads WHERE eventId = :eventId")
     fun observe(eventId: String): Flow<PendingUploadEntity?>
 
-    @Query("SELECT eventId FROM pending_uploads")
-    fun observeEventIds(): Flow<List<String>>
+    @Query("SELECT * FROM pending_uploads ORDER BY queuedAt")
+    fun observeAll(): Flow<List<PendingUploadEntity>>
 
     @Query("SELECT eventId FROM pending_uploads WHERE isStuck = 0")
     fun observeEventIdsToRetry(): Flow<List<String>>

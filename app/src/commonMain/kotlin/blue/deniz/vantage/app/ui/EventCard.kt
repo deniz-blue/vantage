@@ -145,6 +145,7 @@ fun EventTitleRow(
             if (event.error != null) {
                 Icon(AppIcons.AlertTriangle, Modifier.semantics { contentDescription = "Has an Error" }, size = IconSize.xs, tint = MaterialTheme.colorScheme.error)
             }
+            PendingUploadIcon(event.id)
             if (changeLabel != null) {
                 Text(changeLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, style = MaterialTheme.typography.labelSmall)
             }

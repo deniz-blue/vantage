@@ -15,6 +15,7 @@ private val SETTINGS_PAGES = mapOf(
     "language-and-region" to Route.LanguageAndRegionSettings,
     "notifications" to Route.NotificationSettings,
     "backup" to Route.BackupSettings,
+    "uploads" to Route.Uploads,
     "sync" to Route.SyncSettings,
     "sync/custom" to Route.CustomSyncStore,
     "home" to Route.HomeSettings,
@@ -41,7 +42,7 @@ val Route.webAddress: String?
         is Route.SharedListPage -> withQuery("/list", "name" to list.name, *list.events.map { "e" to EventsLink.shareLinkTo(it) }.toTypedArray())
         is Route.CreateEvent -> withQuery("/new", "text" to sharedText, "day" to day?.toString())
         Route.Setup -> "/setup"
-        Route.AppearanceSettings, Route.LanguageAndRegionSettings, Route.NotificationSettings, Route.BackupSettings, Route.SyncSettings, Route.CustomSyncStore,
+        Route.AppearanceSettings, Route.LanguageAndRegionSettings, Route.NotificationSettings, Route.BackupSettings, Route.Uploads, Route.SyncSettings, Route.CustomSyncStore,
         Route.HomeSettings, Route.TagSettings, Route.PhoneCalendarSettings, Route.FollowingSettings, Route.About, Route.DeveloperTools -> "/settings/" + SETTINGS_PAGES.entries.first { it.value == this }.key
         is Route.Feed -> when (val feed = feed) {
             is EventFeed.OpenEvntIndex -> withQuery("/feed", "type" to "index", "url" to feed.url)

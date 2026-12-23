@@ -203,12 +203,10 @@ internal fun PendingUploadRow(state: AppState, id: String) {
     fun retry() {
         if (retrying) return
         retrying = true
+        val upload = state.retryUpload(id)
         scope.launch {
-            try {
-                state.store.retryUpload(id)
-            } finally {
-                retrying = false
-            }
+            upload.join()
+            retrying = false
         }
     }
 
