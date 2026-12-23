@@ -170,7 +170,12 @@ private class FakeStore {
 }
 
 private class Device(server: FakeStore) {
-    private val client = HttpClient(MockEngine { request -> with(server) { answer(request) } })
+    private val client = HttpClient(MockEngine) {
+        engine {
+            dispatcher = Dispatchers.Unconfined
+            addHandler { request -> with(server) { answer(request) } }
+        }
+    }
     val database = Room.inMemoryDatabaseBuilder<VantageDatabase>()
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
