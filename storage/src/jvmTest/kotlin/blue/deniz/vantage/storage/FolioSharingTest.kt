@@ -44,14 +44,16 @@ private class FakeFolio {
     val requests = mutableListOf<String>()
     var refusesUploads = false
     var isUnreachable = false
+    var whileCreating: suspend () -> Unit = {}
 
-    fun MockRequestHandleScope.answer(request: HttpRequestData) = when {
+    suspend fun MockRequestHandleScope.answer(request: HttpRequestData) = when {
         isUnreachable -> throw IOException("Unable to resolve host")
         request.method == HttpMethod.Post && refusesUploads ->
             respond("""{"error":"Invalid evnt schema payload","details":[{"path":["name"],"message":"Required"}]}""", HttpStatusCode.BadRequest)
         request.method == HttpMethod.Post && request.url.toString() == "$FOLIO/events" -> {
             requests += "POST"
             documents[SHARED_URL] = withId(bodyOf(request))
+            whileCreating()
             respond("""{"id":"f1","edit_token":"$EDIT_TOKEN"}""", HttpStatusCode.Created)
         }
         request.method == HttpMethod.Put && request.headers[HttpHeaders.Authorization] != "Bearer $EDIT_TOKEN" ->
@@ -216,6 +218,36 @@ class FolioSharingTest {
         assertEquals(EventSource.Folio("f1", FOLIO), store.find(id)?.source)
         assertEquals(listOf("POST"), folio.requests)
         assertEquals(false, store.hasUploadsToRetry())
+    }
+
+    @Test
+    fun anEditMadeWhileTheEventIsFirstUploadedReachesFolio() = runTest {
+        val id = store.addLocal(made("Movie night"))
+        folio.whileCreating = { store.saveEdited(id, made("Movie night, moved")) }
+
+        assertEquals(EventSource.Folio("f1", FOLIO), store.uploadToFolio(id))
+        assertEquals("Movie night, moved", store.find(id)?.data?.name?.get("en"))
+        store.uploadPending()
+
+        assertEquals(listOf("POST", "PUT"), folio.requests)
+        assertTrue(folio.documents.getValue(SHARED_URL).contains("Movie night, moved"))
+        assertEquals("Movie night, moved", store.find(id)?.data?.name?.get("en"))
+        assertNull(store.observePendingUpload(id).first())
+    }
+
+    @Test
+    fun anEditMadeWhileAQueuedEventIsUploadedReachesFolio() = runTest {
+        folio.isUnreachable = true
+        val id = store.addToFolio(made("Movie night"))
+        folio.isUnreachable = false
+        folio.whileCreating = { store.saveEdited(id, made("Movie night, moved")) }
+
+        store.uploadPending()
+        store.uploadPending()
+
+        assertEquals(listOf("POST", "PUT"), folio.requests)
+        assertTrue(folio.documents.getValue(SHARED_URL).contains("Movie night, moved"))
+        assertNull(store.observePendingUpload(id).first())
     }
 
     @Test

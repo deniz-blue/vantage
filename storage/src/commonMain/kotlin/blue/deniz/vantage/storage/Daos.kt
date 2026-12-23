@@ -358,7 +358,4 @@ interface PendingUploadDao {
 
     @Query("DELETE FROM pending_uploads WHERE eventId = :eventId AND queuedAt = :queuedAt")
     suspend fun deleteIfQueuedAt(eventId: String, queuedAt: Instant)
-
-    @Query("UPDATE pending_uploads SET kind = :kind WHERE eventId = :eventId")
-    suspend fun changeKind(eventId: String, kind: PendingUploadKind)
 }

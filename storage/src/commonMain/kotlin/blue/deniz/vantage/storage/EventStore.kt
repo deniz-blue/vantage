@@ -107,6 +107,7 @@ class EventStore(
     private val credentials get() = database.credentials()
     private val pendingUploads get() = database.pendingUploads()
     private val uploading = Mutex()
+    private val sourceChange = Mutex()
     private val testEventsShownState = MutableStateFlow(false)
 
     var testEventsShown: Boolean
@@ -370,15 +371,19 @@ class EventStore(
             .toMap()
 
     suspend fun saveEdited(id: String, data: OpenEvnt) {
-        val stored = checkNotNull(events.findEvent(id)) { "No event with id $id" }
-        when (val source = stored.event.source) {
-            is EventSource.Local -> {
-                save(localEventOf(data).copy(id = id))
-                if (pendingUploads.find(id) != null) queueUpload(id, PendingUploadKind.Create)
+        val folioSource = sourceChange.withLock {
+            val stored = checkNotNull(events.findEvent(id)) { "No event with id $id" }
+            when (val source = stored.event.source) {
+                is EventSource.Local -> {
+                    save(localEventOf(data).copy(id = id))
+                    if (pendingUploads.find(id) != null) queueUpload(id, PendingUploadKind.Create)
+                    null
+                }
+                is EventSource.Folio -> source
+                else -> error("Only an event made on this device can be edited")
             }
-            is EventSource.Folio -> saveEditedOnFolio(id, source, data)
-            else -> error("Only an event made on this device can be edited")
         }
+        if (folioSource != null) saveEditedOnFolio(id, folioSource, data)
     }
 
     private suspend fun saveEditedOnFolio(id: String, source: EventSource.Folio, data: OpenEvnt) {
@@ -407,7 +412,7 @@ class EventStore(
         check(stored.event.source.canUploadToFolio) { "Only an event made on this device can be uploaded" }
         val raw = checkNotNull(stored.cache?.raw) { "This event has no data to upload" }
         try {
-            createOnFolio(id, raw, pendingUploads.find(id)?.queuedAt)
+            createOnFolio(id, raw)
         } catch (failed: Exception) {
             if (failed is CancellationException || !failed.meansNoAnswer()) throw failed
             queueUpload(id, PendingUploadKind.Create, failed)
@@ -415,13 +420,16 @@ class EventStore(
         }
     }
 
-    private suspend fun createOnFolio(id: String, raw: String, queuedAt: Instant?): EventSource.Folio {
+    private suspend fun createOnFolio(id: String, raw: String): EventSource.Folio {
         val uploaded = folio.create(raw)
         withContext(NonCancellable) {
-            events.updateSource(id, uploaded.source)
-            uploaded.editToken?.let { saveEditToken(uploaded.source, it) }
-            if (queuedAt != null) pendingUploads.deleteIfQueuedAt(id, queuedAt)
-            pendingUploads.changeKind(id, PendingUploadKind.Replace)
+            sourceChange.withLock {
+                events.updateSource(id, uploaded.source)
+                uploaded.editToken?.let { saveEditToken(uploaded.source, it) }
+                val current = events.findEvent(id)
+                if (current != null && current.cache?.raw != raw) pendingUploads.save(PendingUploadEntity(id, PendingUploadKind.Replace, clock.now()))
+                else pendingUploads.delete(id)
+            }
         }
         refresh(id)
         return uploaded.source
@@ -467,7 +475,7 @@ class EventStore(
                 save(folioEventOf(id, source, answer))
                 pendingUploads.deleteIfQueuedAt(id, pending.queuedAt)
             }
-            source.canUploadToFolio -> createOnFolio(id, raw, pending.queuedAt)
+            source.canUploadToFolio -> createOnFolio(id, raw)
             else -> pendingUploads.delete(id)
         }
     }
