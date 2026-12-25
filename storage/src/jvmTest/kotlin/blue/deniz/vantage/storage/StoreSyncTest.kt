@@ -32,6 +32,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -126,6 +127,13 @@ private class FakeStore {
     }
 
     val signIn = FakeSignInServer(STORE)
+    val logLength get() = log.size
+
+    fun syncAsVersionThatMergesWholeDocuments(id: String, base: JsonElement, local: JsonElement) {
+        val remote = valueOf(VantageRecordTypes.EVENT, id)!!
+        val change = changeBetween(RecordKey(VantageRecordTypes.EVENT, id), remote, mergedRecord(base, local, remote))
+        assertNull(write("patch", VantageRecordTypes.EVENT, id, change.value))
+    }
 
     fun MockRequestHandleScope.answer(request: HttpRequestData) = with(signIn) { answerSignIn(request) } ?: answerStore(request)
 
@@ -630,5 +638,120 @@ class StoreSyncTest {
 
         assertEquals(emptyList<String>(), phone.names())
         assertEquals(emptyList(), server.ids(VantageRecordTypes.EVENT))
+    }
+
+    private fun party(
+        name: String = """"en":"Party"""",
+        time: String = "13:45",
+        venue: String = """"address":"Gedimino pr. 9","countryCode":"LT"""",
+        links: String = "",
+    ) = OpenEvnt.parse(
+        Json.parseToJsonElement(
+            """{"v":"0.2","id":"urn:x:party","name":{$name},"venue":{$venue},"occurrences":[{"start":"2026-11-26T$time[Europe/Vilnius]"}],"components":[$links]}""",
+        ),
+    )
+
+    private fun link(path: String) = """{"${'$'}type":"directory.evnt.component.link#0","url":"https://events.test/$path"}"""
+
+    private suspend fun sharedParty(): String {
+        val id = phone.store.addLocal(party())
+        phone.sync.connect(STORE, TOKEN)
+        laptop.sync.connect(STORE, TOKEN)
+        return id
+    }
+
+    private suspend fun editOnBothThenSync(id: String, onPhone: OpenEvnt, onLaptop: OpenEvnt) {
+        phone.store.saveEdited(id, onPhone)
+        laptop.store.saveEdited(id, onLaptop)
+        phone.sync.sync()
+        laptop.sync.sync()
+        phone.sync.sync()
+    }
+
+    private suspend fun assertBothHave(id: String, expected: OpenEvnt) {
+        assertEquals(expected, phone.store.find(id)?.data)
+        assertEquals(expected, laptop.store.find(id)?.data)
+    }
+
+    private fun renamed(record: JsonElement, name: String): JsonElement {
+        val document = record.jsonObject.getValue("document").jsonObject
+        return JsonObject(record.jsonObject + ("document" to JsonObject(document + ("name" to buildJsonObject { put("en", name) }))))
+    }
+
+    @Test
+    fun changesToDifferentPartsOfOneEventAreBothKept() = runTest {
+        val id = sharedParty()
+
+        editOnBothThenSync(id, party(time = "18:00"), party(name = """"en":"Birthday""""))
+
+        assertBothHave(id, party(name = """"en":"Birthday"""", time = "18:00"))
+    }
+
+    @Test
+    fun namesInDifferentLanguagesAddedOnTwoDevicesAreBothKept() = runTest {
+        val id = sharedParty()
+
+        editOnBothThenSync(id, party(name = """"en":"Party","lt":"Vakarėlis""""), party(name = """"en":"Birthday""""))
+
+        assertBothHave(id, party(name = """"en":"Birthday","lt":"Vakarėlis""""))
+    }
+
+    @Test
+    fun whenBothDevicesChangeOnePartOfAnEventTheLaterSyncWins() = runTest {
+        val id = sharedParty()
+
+        editOnBothThenSync(id, party(name = """"en":"From the phone"""", time = "18:00"), party(name = """"en":"From the laptop""""))
+
+        assertBothHave(id, party(name = """"en":"From the laptop"""", time = "18:00"))
+    }
+
+    @Test
+    fun aListChangedOnBothDevicesIsKeptWholeFromTheLaterSync() = runTest {
+        val id = sharedParty()
+
+        editOnBothThenSync(id, party(links = link("tickets")), party(links = link("map")))
+
+        assertBothHave(id, party(links = link("map")))
+    }
+
+    @Test
+    fun changesThatWouldNotMakeAValidEventTogetherAreNotMixed() = runTest {
+        val id = sharedParty()
+
+        editOnBothThenSync(id, party(venue = """"countryCode":"LT""""), party(venue = """"address":"Gedimino pr. 9""""))
+
+        assertBothHave(id, party(venue = """"address":"Gedimino pr. 9""""))
+    }
+
+    @Test
+    fun aChangeFromAVersionThatMergesWholeDocumentsIsMergedByParts() = runTest {
+        val id = phone.store.addLocal(party())
+        phone.sync.connect(STORE, TOKEN)
+        val seenByOldVersion = server.valueOf(VantageRecordTypes.EVENT, id)!!
+        server.syncAsVersionThatMergesWholeDocuments(id, seenByOldVersion, renamed(seenByOldVersion, "Birthday"))
+
+        phone.store.saveEdited(id, party(time = "18:00"))
+        phone.sync.sync()
+
+        val expected = party(name = """"en":"Birthday"""", time = "18:00")
+        assertEquals(expected, phone.store.find(id)?.data)
+        assertEquals(expected, OpenEvnt.parse(server.valueOf(VantageRecordTypes.EVENT, id)!!.jsonObject.getValue("document")))
+    }
+
+    @Test
+    fun aVersionThatMergesWholeDocumentsSyncingLastStillWinsAndSyncingSettles() = runTest {
+        val id = phone.store.addLocal(party())
+        phone.sync.connect(STORE, TOKEN)
+        val seenByOldVersion = server.valueOf(VantageRecordTypes.EVENT, id)!!
+        phone.store.saveEdited(id, party(time = "18:00"))
+        phone.sync.sync()
+
+        server.syncAsVersionThatMergesWholeDocuments(id, seenByOldVersion, renamed(seenByOldVersion, "Birthday"))
+        phone.sync.sync()
+        val settled = server.logLength
+        phone.sync.sync()
+
+        assertEquals(party(name = """"en":"Birthday""""), phone.store.find(id)?.data)
+        assertEquals(settled, server.logLength)
     }
 }

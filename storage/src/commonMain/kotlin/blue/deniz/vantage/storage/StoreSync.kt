@@ -13,6 +13,7 @@ import blue.deniz.vantage.core.SmallsyncSignInException
 import blue.deniz.vantage.core.SmallsyncStoreInfo
 import blue.deniz.vantage.core.jsonPointerOf
 import blue.deniz.vantage.core.patched
+import directory.evnt.OpenEvnt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -243,7 +244,7 @@ class StoreSync(
             val remote = if (key in server) server[key] else before
             val isAppliedHere = syncedRows[key]?.isAppliedHere ?: true
             val current = if (isAppliedHere) local[key] else before
-            val merged = mergedRecord(before, current, remote)
+            val merged = if (key.type == VantageRecordTypes.EVENT) mergedEventRecord(before, current, remote) else mergedRecord(before, current, remote)
             if (merged != current || !isAppliedHere) writes[key] = merged
             if (merged != remote) changes += changeBetween(key, remote, merged)
         }
@@ -351,6 +352,31 @@ internal fun mergedRecord(before: JsonElement?, local: JsonElement?, remote: Jso
         }
         JsonObject(merged)
     }
+    else -> local
+}
+
+internal fun mergedEventRecord(before: JsonElement?, local: JsonElement?, remote: JsonElement?): JsonElement? {
+    val merged = mergedRecord(before, local, remote)
+    if (merged !is JsonObject) return merged
+    val previousDocument = documentIn(before) ?: return merged
+    val localDocument = documentIn(local) ?: return merged
+    val remoteDocument = documentIn(remote) ?: return merged
+    return JsonObject(merged + ("document" to mergedDocument(previousDocument, localDocument, remoteDocument)))
+}
+
+private fun documentIn(record: JsonElement?): JsonObject? = (record as? JsonObject)?.get("document") as? JsonObject
+
+internal fun mergedDocument(before: JsonElement, local: JsonElement, remote: JsonElement): JsonElement = when {
+    local == before -> remote
+    remote == before -> local
+    else -> mergedByParts(before, local, remote)?.takeIf { OpenEvnt.issuesOf(it).isEmpty() } ?: local
+}
+
+private fun mergedByParts(before: JsonElement?, local: JsonElement?, remote: JsonElement?): JsonElement? = when {
+    local == before -> remote
+    remote == before -> local
+    before is JsonObject && local is JsonObject && remote is JsonObject ->
+        JsonObject((remote.keys + local.keys).mapNotNull { field -> mergedByParts(before[field], local[field], remote[field])?.let { field to it } }.toMap())
     else -> local
 }
 
