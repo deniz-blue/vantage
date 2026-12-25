@@ -24,6 +24,7 @@ import blue.deniz.vantage.core.SubscribedCalendar
 import blue.deniz.vantage.core.timeRanges
 import directory.evnt.OpenEvnt
 import directory.evnt.translate
+import kotlinx.serialization.json.JsonElement
 import androidx.room3.withWriteTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -187,6 +188,14 @@ class EventStore(
         }
         carried.forEach { tags.tagEvent(EventTagEntity(keptId, it)) }
         Placement(keptId, mergedTwins = twins.isNotEmpty())
+    }
+
+    internal suspend fun queueEditMadeBeforeUpload(id: String, documentBefore: JsonElement, editedDocument: JsonElement) {
+        val stored = events.findEvent(id) ?: return
+        val source = stored.event.source as? EventSource.Folio ?: return
+        val uploadedDocument = stored.cache?.raw?.let(::documentOf) ?: documentBefore
+        save(folioEventOf(id, source, mergedDocument(documentBefore, editedDocument, uploadedDocument).toString()))
+        queueUpload(id, PendingUploadKind.Replace)
     }
 
     private suspend fun saveEditTokenOf(event: ResolvedEvent) {

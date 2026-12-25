@@ -19,7 +19,9 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
 import io.ktor.http.content.TextContent
@@ -39,6 +41,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -127,6 +130,9 @@ private class FakeStore {
     }
 
     val signIn = FakeSignInServer(STORE)
+    val folio = mutableMapOf<String, String>()
+    var folioIsUnreachable = false
+
     val logLength get() = log.size
 
     fun syncAsVersionThatMergesWholeDocuments(id: String, base: JsonElement, local: JsonElement) {
@@ -135,10 +141,28 @@ private class FakeStore {
         assertNull(write("patch", VantageRecordTypes.EVENT, id, change.value))
     }
 
+    private fun MockRequestHandleScope.answerFolio(request: HttpRequestData): HttpResponseData {
+        if (folioIsUnreachable) throw IOException("Unable to resolve host")
+        val url = "https://folio.test/events/f1.evnt.json"
+        fun stored() = JsonObject(Json.parseToJsonElement((request.body as TextContent).text).jsonObject + ("id" to JsonPrimitive(url))).toString()
+        return when (request.method) {
+            HttpMethod.Post -> {
+                folio[url] = stored()
+                respond("""{"id":"f1","edit_token":"k1"}""", HttpStatusCode.Created)
+            }
+            HttpMethod.Put -> {
+                folio[url] = stored()
+                respond(folio.getValue(url))
+            }
+            else -> folio[url]?.let { respond(it) } ?: respond("", HttpStatusCode.NotFound)
+        }
+    }
+
     fun MockRequestHandleScope.answer(request: HttpRequestData) = with(signIn) { answerSignIn(request) } ?: answerStore(request)
 
     private fun MockRequestHandleScope.answerStore(request: HttpRequestData) = when {
         request.url.toString() == WEB_EVENT -> respond(webEvent)
+        request.url.host == "folio.test" -> answerFolio(request)
         !request.url.toString().startsWith(STORE) -> respond("", HttpStatusCode.NotFound)
         request.headers[HttpHeaders.Authorization] != "Bearer $TOKEN" && !signIn.accepts(request.headers[HttpHeaders.Authorization]) ->
             respond("""{"error":"unauthorized","message":"bad token"}""", HttpStatusCode.Unauthorized)
@@ -753,5 +777,49 @@ class StoreSyncTest {
 
         assertEquals(party(name = """"en":"Birthday""""), phone.store.find(id)?.data)
         assertEquals(settled, server.logLength)
+    }
+
+    private suspend fun uploadOnLaptopThenSync(id: String, phoneCanReachFolio: Boolean) {
+        laptop.store.uploadToFolio(id)
+        laptop.sync.sync()
+        server.folioIsUnreachable = !phoneCanReachFolio
+        phone.sync.sync()
+        server.folioIsUnreachable = false
+        phone.store.uploadPending()
+    }
+
+    private fun onFolio() = OpenEvnt.parse(server.folio.values.single())
+
+    @Test
+    fun anEditReachesFolioWhenAnotherDeviceUploadedTheEvent() = runTest {
+        val id = sharedParty()
+        phone.store.saveEdited(id, party(name = """"en":"Birthday""""))
+        laptop.store.saveEdited(id, party(time = "18:00"))
+
+        uploadOnLaptopThenSync(id, phoneCanReachFolio = true)
+
+        val expected = party(name = """"en":"Birthday"""", time = "18:00").copy(id = "https://folio.test/events/f1.evnt.json")
+        assertEquals(expected, onFolio())
+        assertEquals(expected, phone.store.find(id)?.data)
+        assertNull(server.valueOf(VantageRecordTypes.EVENT, id)!!.jsonObject["document"])
+    }
+
+    @Test
+    fun anEditReachesFolioEvenIfTheUploadedEventCouldNotBeReadWhileSyncing() = runTest {
+        val id = sharedParty()
+        phone.store.saveEdited(id, party(name = """"en":"Birthday""""))
+
+        uploadOnLaptopThenSync(id, phoneCanReachFolio = false)
+
+        assertEquals("Birthday", onFolio().name["en"])
+    }
+
+    @Test
+    fun anEventUploadedElsewhereWithoutLocalEditsQueuesNothing() = runTest {
+        val id = sharedParty()
+
+        uploadOnLaptopThenSync(id, phoneCanReachFolio = true)
+
+        assertNull(phone.store.observePendingUpload(id).first())
     }
 }

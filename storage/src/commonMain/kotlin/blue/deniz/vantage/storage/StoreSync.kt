@@ -1,6 +1,7 @@
 package blue.deniz.vantage.storage
 
 import androidx.room3.withWriteTransaction
+import blue.deniz.vantage.core.EventSource
 import blue.deniz.vantage.core.JsonPatchException
 import blue.deniz.vantage.core.SmallsyncAccess
 import blue.deniz.vantage.core.SmallsyncChange
@@ -71,6 +72,8 @@ private const val PARALLEL_FETCHES = 6
 private val PULL_FROM_START_AFTER = 365.days
 
 private class StoreStartedOver : Exception()
+
+private class DocumentEdit(val before: JsonElement, val after: JsonElement)
 
 class StoreSync(
     private val database: VantageDatabase,
@@ -239,12 +242,14 @@ class StoreSync(
 
         val writes = LinkedHashMap<RecordKey, JsonElement?>()
         val changes = mutableListOf<SmallsyncChange>()
+        val editsMadeBeforeUpload = mutableMapOf<String, DocumentEdit>()
         for (key in base.keys + local.keys + server.keys) {
             val before = base[key]
             val remote = if (key in server) server[key] else before
             val isAppliedHere = syncedRows[key]?.isAppliedHere ?: true
             val current = if (isAppliedHere) local[key] else before
             val merged = if (key.type == VantageRecordTypes.EVENT) mergedEventRecord(before, current, remote) else mergedRecord(before, current, remote)
+            if (key.type == VantageRecordTypes.EVENT) editMadeBeforeUpload(before, current, merged)?.let { editsMadeBeforeUpload[key.id] = it }
             if (merged != current || !isAppliedHere) writes[key] = merged
             if (merged != remote) changes += changeBetween(key, remote, merged)
         }
@@ -259,6 +264,7 @@ class StoreSync(
             for ((key, value) in writes) {
                 if (key.type == VantageRecordTypes.TAG && value != null && applied[key] == true) writer.saveTagParents(key.id, value)
             }
+            for ((id, edit) in editsMadeBeforeUpload) store.queueEditMadeBeforeUpload(id, edit.before, edit.after)
             for (key in server.keys + writes.keys) {
                 val remote = if (key in server) server[key] else base[key]
                 if (remote == null) {
@@ -358,6 +364,7 @@ internal fun mergedRecord(before: JsonElement?, local: JsonElement?, remote: Jso
 internal fun mergedEventRecord(before: JsonElement?, local: JsonElement?, remote: JsonElement?): JsonElement? {
     val merged = mergedRecord(before, local, remote)
     if (merged !is JsonObject) return merged
+    if (sourceIn(merged) is EventSource.Remote) return JsonObject(merged - "document")
     val previousDocument = documentIn(before) ?: return merged
     val localDocument = documentIn(local) ?: return merged
     val remoteDocument = documentIn(remote) ?: return merged
@@ -365,6 +372,15 @@ internal fun mergedEventRecord(before: JsonElement?, local: JsonElement?, remote
 }
 
 private fun documentIn(record: JsonElement?): JsonObject? = (record as? JsonObject)?.get("document") as? JsonObject
+
+private fun sourceIn(record: JsonElement?): EventSource? = record?.let { decodeRecord(EventRecord.serializer(), it)?.source }
+
+private fun editMadeBeforeUpload(before: JsonElement?, local: JsonElement?, merged: JsonElement?): DocumentEdit? {
+    if (sourceIn(local) !is EventSource.Local || sourceIn(merged) !is EventSource.Folio) return null
+    val previousDocument = documentIn(before) ?: return null
+    val localDocument = documentIn(local) ?: return null
+    return DocumentEdit(previousDocument, localDocument).takeIf { previousDocument != localDocument }
+}
 
 internal fun mergedDocument(before: JsonElement, local: JsonElement, remote: JsonElement): JsonElement = when {
     local == before -> remote
