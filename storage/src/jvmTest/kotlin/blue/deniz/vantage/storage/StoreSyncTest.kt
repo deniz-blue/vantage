@@ -45,6 +45,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -75,6 +79,11 @@ private class FakeStore {
         log.clear()
         keys.clear()
         uuid = Uuid.random().toString()
+    }
+
+    fun dropDeletes() {
+        val gone = log.map { it.type to it.id }.filter { (type, id) -> valueOf(type, id) == null }.toSet()
+        log.removeAll { it.type to it.id in gone }
     }
 
     fun backUp(): () -> Unit {
@@ -169,6 +178,12 @@ private class FakeStore {
     }
 }
 
+private class SettableClock : Clock {
+    var ahead = Duration.ZERO
+
+    override fun now(): Instant = Clock.System.now() + ahead
+}
+
 private class Device(server: FakeStore) {
     private val client = HttpClient(MockEngine) {
         engine {
@@ -182,7 +197,8 @@ private class Device(server: FakeStore) {
         .build()
     val store = EventStore(database, EventResolver(EventFetcher(client)), FolioClient(client, "https://folio.test"))
     val secrets = MemorySecretStorage()
-    val sync = StoreSync(database, store, SmallsyncClient(client), SmallsyncSessions(secrets, SmallsyncOAuth(client)))
+    val clock = SettableClock()
+    val sync = StoreSync(database, store, SmallsyncClient(client), SmallsyncSessions(secrets, SmallsyncOAuth(client)), clock)
 
     suspend fun names(): List<String> = store.observeList().first().mapNotNull { it.data?.name?.get("en") }.sorted()
 }
@@ -577,5 +593,42 @@ class StoreSyncTest {
 
         assertEquals("Sign-in expired", phone.sync.signInProgress.value.problem)
         assertNull(phone.sync.observeStatus().first())
+    }
+
+    @Test
+    fun aDeviceAwayForOverAYearDoesNotBringBackWhatWasDeletedElsewhere() = runTest {
+        val longAgo = phone.store.addLocal(made("Deleted long ago"))
+        val lately = phone.store.addLocal(made("Deleted lately"))
+        phone.sync.connect(STORE, TOKEN)
+        laptop.sync.connect(STORE, TOKEN)
+        laptop.store.remove(longAgo)
+        laptop.sync.sync()
+        server.dropDeletes()
+        laptop.store.remove(lately)
+        laptop.sync.sync()
+        phone.store.addLocal(made("Not pushed yet"))
+        phone.clock.ahead = 400.days
+
+        phone.sync.sync()
+
+        assertEquals(listOf("Not pushed yet"), phone.names())
+        assertEquals(1, server.ids(VantageRecordTypes.EVENT).size)
+    }
+
+    @Test
+    fun aPatchThatDoesNotApplyDoesNotBringBackWhatWasDeletedElsewhere() = runTest {
+        val id = phone.store.addLocal(made("Deleted"))
+        val tag = phone.store.addTag("Uni")
+        phone.sync.connect(STORE, TOKEN)
+        laptop.sync.connect(STORE, TOKEN)
+        laptop.store.remove(id)
+        laptop.store.renameTag(tag, "University")
+        laptop.sync.sync()
+        phone.database.sync().deleteRecord(VantageRecordTypes.TAG, tag)
+
+        phone.sync.sync()
+
+        assertEquals(emptyList<String>(), phone.names())
+        assertEquals(emptyList(), server.ids(VantageRecordTypes.EVENT))
     }
 }

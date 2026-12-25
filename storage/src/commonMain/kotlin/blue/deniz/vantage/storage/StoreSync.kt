@@ -218,16 +218,19 @@ class StoreSync(
         val info = client.describeStore(access)
         val pullsFromStart = connection.lastSyncedAt?.let { clock.now() - it > PULL_FROM_START_AFTER } == true
         val isDifferentHistory = info.uuid != connection.storeUuid || info.restoredAt != connection.storeRestoredAt
-        if (isDifferentHistory || pullsFromStart) {
+        if (isDifferentHistory) {
             connection = startOver(connection, info)
+        } else if (pullsFromStart) {
+            connection = connection.copy(lastSeq = 0)
         }
         val pulled = client.pull(access, connection.lastSeq, VantageRecordTypes.all)
         val syncedRows = dao.allRecords().associateBy { RecordKey(it.type, it.id) }
         val base = syncedRows.mapValues { recordJson.parseToJsonElement(it.value.value) }
         val server = try {
-            serverValuesAfter(pulled, base)
+            if (connection.lastSeq == 0L) base.mapValues<RecordKey, JsonElement, JsonElement?> { null } + serverValuesAfter(pulled, emptyMap())
+            else serverValuesAfter(pulled, base)
         } catch (_: JsonPatchException) {
-            startOver(connection, info)
+            dao.saveStore(connection.copy(lastSeq = 0))
             return true
         }
         val local = database.currentRecords()
