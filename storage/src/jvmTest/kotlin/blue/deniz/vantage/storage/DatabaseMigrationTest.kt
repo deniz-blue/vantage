@@ -282,4 +282,129 @@ class DatabaseMigrationTest {
             file.delete()
         }
     }
+
+    private fun SQLiteConnection.rows(sql: String): List<Map<String, String?>> {
+        val statement = prepare(sql)
+        try {
+            return buildList {
+                while (statement.step()) {
+                    add((0 until statement.getColumnCount()).associate { statement.getColumnName(it) to if (statement.isNull(it)) null else statement.getText(it) })
+                }
+            }
+        } finally {
+            statement.close()
+        }
+    }
+
+    private fun rowsOfEveryTable(path: String): Map<String, List<Map<String, String?>>> {
+        val connection = BundledSQLiteDriver().open(path)
+        try {
+            assertEquals(listOf("ok"), connection.rows("PRAGMA integrity_check").map { it.values.single() })
+            assertEquals(emptyList(), connection.rows("PRAGMA foreign_key_check"))
+            return connection.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'room_master_table'")
+                .map { it.getValue("name")!! }
+                .associateWith { table -> connection.rows("SELECT * FROM `$table`").sortedBy { it.toString() } }
+        } finally {
+            connection.close()
+        }
+    }
+
+    private val picnicUrl = "https://example.com/picnic.evnt.json"
+    private val shared = EventSource.Folio("f1")
+    private val mapUrl = "https://example.com/venue.geojson"
+    private val storeUrl = "https://sync.test/deniz/"
+
+    private fun fillEveryTable(path: String) {
+        BundledSQLiteDriver().open(path).apply {
+            insertEvent("web", EventSource.Http(picnicUrl), 1000, documentWithId(picnicUrl, "Picnic"), "Friends")
+            insertEvent("own", EventSource.Local(), 2000, documentWithId("urn:uuid:own", "Dinner"), "Outdoors")
+            insertEvent("shared", shared, 3000, documentWithId(shared.location, "Party"), "Friends", "Outdoors")
+            execSQL("UPDATE events SET documentUri = ${picnicUrl.quoted()} WHERE id = 'web'")
+            execSQL("UPDATE events SET documentUri = ${shared.location.quoted()} WHERE id = 'shared'")
+            execSQL("INSERT INTO event_time_ranges (eventId, startsAt, endsAt, sortsAt) VALUES ('own', 100, 200, 100)")
+            execSQL("INSERT INTO tag_parents (parentId, childId) VALUES ('Friends', 'Outdoors')")
+            execSQL("INSERT INTO credentials (id, url, secret, updatedAt) VALUES ('c1', 'https://dav.example/', ${ColumnConverters.secretToJson(CredentialSecret.Login("a", "x")).quoted()}, 1)")
+            execSQL("INSERT INTO credentials (id, url, secret, updatedAt) VALUES ('c2', ${shared.location.quoted()}, ${ColumnConverters.secretToJson(CredentialSecret.Token("edit-f1")).quoted()}, 2)")
+            execSQL("INSERT INTO seen_event_versions (eventId, data, replacedAt) VALUES ('web', ${ColumnConverters.eventToJson(documentWithId(picnicUrl, "Old picnic")).quoted()}, 500)")
+            execSQL("INSERT INTO markers (id, label, at, atInstant) VALUES ('m1', 'Exam', ${day(12).toString().quoted()}, 1200)")
+            execSQL("INSERT INTO periods (id, label, start, `end`, startsAt, endsAt) VALUES ('p1', 'Session', ${day(13).toString().quoted()}, ${day(20).toString().quoted()}, 1300, 2000)")
+            execSQL("INSERT INTO hidden_calendar_events (source, title, startsAt) VALUES (${ColumnConverters.sourceToJson(EventSource.Http("https://example.com/hidden.evnt.json")).quoted()}, 'Lecture', 1500)")
+            execSQL("INSERT INTO followed_stores (url) VALUES ('https://example.com/calendars/friends/')")
+            execSQL("INSERT INTO sync_store (url, token, storeUuid, lastSeq, lastSyncedAt) VALUES (${storeUrl.quoted()}, 't0k', 'u1', 7, 900)")
+            execSQL("""INSERT INTO synced_records (type, id, value, isAppliedHere) VALUES ('marker', 'm1', '{"label":"Exam"}', 1)""")
+            execSQL("INSERT INTO pending_uploads (eventId, kind, queuedAt, problem, isStuck) VALUES ('own', 'Create', 4000, NULL, 0)")
+            execSQL("INSERT INTO pending_uploads (eventId, kind, queuedAt, problem, isStuck) VALUES ('shared', 'Replace', 5000, 'Folio 403', 1)")
+            execSQL("INSERT INTO venue_map_downloads (eventId, url, geoJson, downloadedAt) VALUES ('own', ${mapUrl.quoted()}, '{}', 3000)")
+            close()
+        }
+    }
+
+    private suspend fun assertReadable(database: VantageDatabase) {
+        assertEquals(
+            mapOf("web" to "Picnic", "own" to "Dinner", "shared" to "Party"),
+            database.events().allEvents().associate { it.event.id to it.cache?.data?.name?.get("en") },
+        )
+        assertEquals(shared, database.events().findEvent("shared")?.event?.source)
+        assertEquals(listOf(Instant.fromEpochMilliseconds(100)), database.events().timeRangesOf("own").map { it.startsAt })
+        assertEquals(listOf("Old picnic"), database.events().observeSeenAndCurrentEvents().first().map { it.seenData.name["en"] })
+        assertEquals(listOf("Friends", "Outdoors"), database.tags().observeTagsOf("shared").first().map { it.name })
+        assertEquals(listOf(TagParentEntity("Friends", "Outdoors")), database.tags().allParentLinks())
+        assertEquals(
+            setOf(CredentialSecret.Login("a", "x"), CredentialSecret.Token("edit-f1")),
+            database.credentials().all().map { it.secret }.toSet(),
+        )
+        assertEquals(listOf(day(12)), database.markers().all().map { it.at })
+        assertEquals(listOf(day(13) to day(20)), database.periods().all().map { it.start to it.end })
+        assertEquals(listOf("Lecture"), database.hiddenCalendarEvents().all().map { it.title })
+        assertEquals(1, database.followedStores().all().size)
+        assertEquals(1, database.sync().allRecords().size)
+        assertEquals(
+            listOf("own" to PendingUploadKind.Create, "shared" to PendingUploadKind.Replace),
+            database.pendingUploads().all().map { it.eventId to it.kind },
+        )
+        assertEquals("{}", database.venueMapDownloads().findNewestFrom(mapUrl)?.geoJson)
+    }
+
+    private fun checkFilledDatabaseSurvives(version: Int, afterFilling: SQLiteConnection.() -> Unit = {}, expectedSyncStore: SyncStoreEntity) = runTest {
+        val file = File.createTempFile("vantage-v$version", ".db").apply { delete() }
+        try {
+            createVersion(version, file.path)
+            fillEveryTable(file.path)
+            BundledSQLiteDriver().open(file.path).apply {
+                afterFilling()
+                close()
+            }
+            val before = rowsOfEveryTable(file.path)
+            assertEquals(16, before.size)
+            assertEquals(emptySet(), before.filterValues { it.isEmpty() }.keys)
+
+            val database = migratedFrom(file.path)
+            assertReadable(database)
+            assertEquals(expectedSyncStore, database.sync().store())
+            database.close()
+
+            val after = rowsOfEveryTable(file.path)
+            assertEquals(before.keys, after.keys)
+            for ((table, rows) in before) {
+                val columns = rows.first().keys
+                assertEquals(rows, after.getValue(table).map { row -> row.filterKeys { it in columns } }, table)
+                assertEquals(emptyList(), after.getValue(table).flatMap { row -> row.filterKeys { it !in columns }.values.filterNotNull() }, table)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun aFilledVersionThirteenDatabaseKeepsEveryRow() = checkFilledDatabaseSurvives(
+        13,
+        expectedSyncStore = SyncStoreEntity(storeUrl, "t0k", "u1", storeRestoredAt = null, lastSeq = 7, lastSyncedAt = Instant.fromEpochMilliseconds(900)),
+    )
+
+    @Test
+    fun aFilledVersionFourteenDatabaseKeepsEveryRow() = checkFilledDatabaseSurvives(
+        14,
+        afterFilling = { execSQL("UPDATE sync_store SET storeRestoredAt = 800") },
+        expectedSyncStore = SyncStoreEntity(storeUrl, "t0k", "u1", storeRestoredAt = 800, lastSeq = 7, lastSyncedAt = Instant.fromEpochMilliseconds(900)),
+    )
 }
