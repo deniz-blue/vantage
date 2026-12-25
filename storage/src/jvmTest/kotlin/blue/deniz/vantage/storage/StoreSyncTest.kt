@@ -822,4 +822,20 @@ class StoreSyncTest {
 
         assertNull(phone.store.observePendingUpload(id).first())
     }
+
+    @Test
+    fun aCopyLeftOnAnUploadedEventByAnOlderVersionIsNotShownInsteadOfFolio() = runTest {
+        val id = sharedParty()
+        laptop.store.saveEdited(id, party(time = "18:00"))
+        laptop.store.uploadToFolio(id)
+        laptop.sync.sync()
+        val uploaded = server.valueOf(VantageRecordTypes.EVENT, id)!!.jsonObject
+        val leftOver = JsonObject(uploaded + ("document" to party().toJson()))
+        server.write("patch", VantageRecordTypes.EVENT, id, changeBetween(RecordKey(VantageRecordTypes.EVENT, id), uploaded, leftOver).value)
+
+        phone.sync.sync()
+
+        assertEquals(party(time = "18:00").occurrences, phone.store.find(id)?.data?.occurrences)
+        assertNull(server.valueOf(VantageRecordTypes.EVENT, id)!!.jsonObject["document"])
+    }
 }
