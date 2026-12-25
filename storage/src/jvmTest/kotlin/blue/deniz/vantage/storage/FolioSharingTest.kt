@@ -340,4 +340,25 @@ class FolioSharingTest {
         assertEquals("Movie night, moved", nameOf(id))
         assertEquals("Movie night, moved", nameOnFolio())
     }
+
+    @Test
+    fun aRefusalOfAnOlderVersionDoesNotStopANewerEdit() = runTest {
+        val id = uploaded()
+        folio.isUnreachable = true
+        store.saveEdited(id, made("Movie nigt"))
+        folio.isUnreachable = false
+        folio.refusesEdits = true
+        folio.whileReplacing = {
+            folio.whileReplacing = {}
+            folio.refusesEdits = false
+            store.saveEdited(id, made("Movie night, moved"))
+        }
+
+        store.uploadPending()
+        assertEquals(false, store.observePendingUpload(id).first()?.isStuck)
+        store.uploadPending()
+
+        assertEquals("Movie night, moved", nameOnFolio())
+        assertNull(store.observePendingUpload(id).first())
+    }
 }

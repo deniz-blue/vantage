@@ -403,6 +403,11 @@ class EventStore(
         }
     }
 
+    private suspend fun recordProblem(sent: PendingUploadEntity, problem: String?, isStuck: Boolean) = database.withWriteTransaction {
+        val current = pendingUploads.find(sent.eventId)?.takeIf { it.queuedAt == sent.queuedAt } ?: return@withWriteTransaction
+        pendingUploads.save(current.copy(problem = problem, isStuck = isStuck))
+    }
+
     private fun folioEventOf(id: String, source: EventSource.Folio, raw: String): ResolvedEvent =
         resolver.parse(ResolvedEvent(id, source, EventFormat.OpenEvnt, raw, updatedAt = clock.now()))
 
@@ -456,8 +461,7 @@ class EventStore(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failed: Exception) {
-                val current = pendingUploads.find(pending.eventId) ?: continue
-                pendingUploads.save(current.copy(problem = failed.message ?: "No answer", isStuck = !failed.meansNoAnswer()))
+                recordProblem(pending, failed.message ?: "No answer", isStuck = !failed.meansNoAnswer())
             }
         }
     }
