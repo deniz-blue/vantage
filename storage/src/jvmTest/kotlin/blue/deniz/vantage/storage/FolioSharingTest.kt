@@ -19,9 +19,17 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -34,6 +42,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 private const val FOLIO = "https://folio.test"
 private const val SHARED_URL = "$FOLIO/events/f1.evnt.json"
@@ -43,8 +53,11 @@ private class FakeFolio {
     val documents = mutableMapOf<String, String>()
     val requests = mutableListOf<String>()
     var refusesUploads = false
+    var refusesEdits = false
     var isUnreachable = false
     var whileCreating: suspend () -> Unit = {}
+    var whileReplacing: suspend () -> Unit = {}
+    var whileReading: suspend () -> Unit = {}
 
     suspend fun MockRequestHandleScope.answer(request: HttpRequestData) = when {
         isUnreachable -> throw IOException("Unable to resolve host")
@@ -60,16 +73,39 @@ private class FakeFolio {
             respond("""{"error":"Invalid edit token"}""", HttpStatusCode.Forbidden)
         request.method == HttpMethod.Put -> {
             requests += "PUT"
-            documents[SHARED_URL] = withId(bodyOf(request))
-            respond(documents.getValue(SHARED_URL))
+            val refuses = refusesEdits
+            whileReplacing()
+            if (refuses) {
+                respond("""{"error":"Invalid evnt schema payload"}""", HttpStatusCode.BadRequest)
+            } else {
+                documents[SHARED_URL] = withId(bodyOf(request))
+                respond(documents.getValue(SHARED_URL))
+            }
         }
-        else -> documents[request.url.toString()]?.let { respond(it) } ?: respond("""{"error":"Event not found"}""", HttpStatusCode.NotFound)
+        else -> {
+            val found = documents[request.url.toString()]
+            whileReading()
+            found?.let { respond(it) } ?: respond("""{"error":"Event not found"}""", HttpStatusCode.NotFound)
+        }
     }
 
     private fun bodyOf(request: HttpRequestData) = (request.body as TextContent).text
 
     private fun withId(json: String) = JsonObject(Json.parseToJsonElement(json).jsonObject + ("id" to JsonPrimitive(SHARED_URL))).toString()
 }
+
+private class HookedClock : Clock {
+    var beforeNextRead: (() -> Unit)? = null
+
+    override fun now(): Instant {
+        val hook = beforeNextRead
+        beforeNextRead = null
+        hook?.invoke()
+        return Clock.System.now()
+    }
+}
+
+private class ProcessKilled : Error()
 
 private fun made(name: String) =
     OpenEvnt.parse(Json.parseToJsonElement("""{"v":"0.2","id":"urn:uuid:7","name":{"en":"$name"},"occurrences":[{"start":"2026-11-07T19:00[Europe/Vilnius]"}]}"""))
@@ -84,7 +120,15 @@ class FolioSharingTest {
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()
 
-    private val store = EventStore(database, EventResolver(EventFetcher(client)), FolioClient(client, FOLIO))
+    private val clock = HookedClock()
+
+    private val store = EventStore(database, EventResolver(EventFetcher(client)), FolioClient(client, FOLIO), clock = clock)
+
+    private suspend fun uploaded(): String = store.addLocal(made("Movie night")).also { store.uploadToFolio(it) }
+
+    private suspend fun nameOf(id: String) = store.find(id)?.data?.name?.get("en")
+
+    private fun nameOnFolio() = OpenEvnt.parse(Json.parseToJsonElement(folio.documents.getValue(SHARED_URL))).name["en"]
 
     @AfterTest
     fun close() = database.close()
@@ -277,5 +321,23 @@ class FolioSharingTest {
         store.discardPendingUpload(id)
         assertNull(store.observePendingUpload(id).first())
         assertEquals("Movie night", store.find(id)?.data?.name?.get("en"))
+    }
+
+    @Test
+    fun anEditMadeWhileTheEventIsRefreshedIsKept() = runTest {
+        val id = uploaded()
+        folio.whileReading = {
+            folio.whileReading = {}
+            folio.isUnreachable = true
+            store.saveEdited(id, made("Movie night, moved"))
+            folio.isUnreachable = false
+        }
+
+        store.refresh(id)
+        assertEquals("Movie night, moved", nameOf(id))
+        store.uploadPending()
+
+        assertEquals("Movie night, moved", nameOf(id))
+        assertEquals("Movie night, moved", nameOnFolio())
     }
 }

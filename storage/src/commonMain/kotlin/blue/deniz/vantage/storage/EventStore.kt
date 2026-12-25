@@ -496,9 +496,14 @@ class EventStore(
         val stored = events.findEvent(id) ?: return null
         if (pendingUploads.find(id) != null) return stored.toResolvedEvent()
         val refreshed = resolver.refresh(stored.toResolvedEvent())
-        events.updateFormat(id, refreshed.format)
-        events.saveCacheKeepingSeenVersion(cacheOf(id, refreshed), timeRangesOf(id, refreshed), replacedAt = clock.now())
-        return refreshed
+        return database.withWriteTransaction {
+            val current = events.findEvent(id) ?: return@withWriteTransaction null
+            val changedMeanwhile = current.event.source != stored.event.source || current.cache?.raw != stored.cache?.raw
+            if (changedMeanwhile || pendingUploads.find(id) != null) return@withWriteTransaction current.toResolvedEvent()
+            events.updateFormat(id, refreshed.format)
+            events.saveCacheKeepingSeenVersion(cacheOf(id, refreshed), timeRangesOf(id, refreshed), replacedAt = clock.now())
+            refreshed
+        }
     }
 
     suspend fun refreshDueRemoteEvents(): List<ChangedEvent> {
