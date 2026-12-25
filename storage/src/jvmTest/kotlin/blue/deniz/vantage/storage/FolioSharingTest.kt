@@ -483,4 +483,24 @@ class FolioSharingTest {
         assertEquals("Movie night, moved", nameOf(id))
         assertEquals("Movie night, moved", nameOnFolio())
     }
+
+    private fun backupOfAnOlderCopy() = Backup(
+        exportedAt = Clock.System.now(),
+        events = listOf(BackupEvent("older", EventSource.Folio("f1", FOLIO), EventFormat.OpenEvnt, Instant.parse("2020-01-01T00:00:00Z"))),
+    )
+
+    @Test
+    fun aQueuedEditSurvivesItsEventMergingIntoAnOlderCopy() = runTest {
+        val id = uploaded()
+        folio.isUnreachable = true
+        store.saveEdited(id, made("Movie night, moved"))
+
+        store.importBackup(backupOfAnOlderCopy())
+
+        assertEquals("Movie night, moved", nameOf("older"))
+        assertEquals(PendingUploadKind.Replace, store.observePendingUpload("older").first()?.kind)
+        folio.isUnreachable = false
+        store.uploadPending()
+        assertEquals("Movie night, moved", nameOnFolio())
+    }
 }

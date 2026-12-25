@@ -89,6 +89,8 @@ class FollowedEvent(val uid: String, val event: ResolvedEvent)
 
 private class UnsentEdit(val upload: PendingUploadEntity, val eventBefore: StoredEvent, val timeRangesBefore: List<EventTimeRangeEntity>)
 
+private class UnsentCopy(val upload: PendingUploadEntity, val stored: StoredEvent, val timeRanges: List<EventTimeRangeEntity>)
+
 internal class Placement(val keptId: String, val mergedTwins: Boolean)
 
 class RemovedTag internal constructor(
@@ -169,6 +171,10 @@ class EventStore(
         val twins = findTwins(EventIdentity.of(candidate.source, documentId), except = candidate.id)
         val keptId = (twins.map { it.event.rank to it.event.id } + (candidate.rank to candidate.id)).minBy { it.first }.second
         val carried = tagIds.toMutableSet()
+        val newestUpload = (twins.map { it.event.id } + candidate.id).mapNotNull { pendingUploads.find(it) }.maxByOrNull { it.queuedAt }
+        val unsent = newestUpload?.takeIf { it.eventId != keptId }?.let { upload ->
+            events.findEvent(upload.eventId)?.let { UnsentCopy(upload, it, events.timeRangesOf(upload.eventId)) }
+        }
         for (twin in twins.filter { it.event.id != keptId }) {
             tags.tagLinksOf(twin.event.id).mapTo(carried) { it.tagId }
             events.deleteEvent(twin.event.id)
@@ -187,7 +193,15 @@ class EventStore(
             else -> events.insertEvent(candidate)
         }
         carried.forEach { tags.tagEvent(EventTagEntity(keptId, it)) }
+        unsent?.let { moveUnsentCopy(it, keptId) }
         Placement(keptId, mergedTwins = twins.isNotEmpty())
+    }
+
+    private suspend fun moveUnsentCopy(unsent: UnsentCopy, keptId: String) {
+        events.updateSource(keptId, unsent.stored.event.source)
+        events.updateFormat(keptId, unsent.stored.event.format)
+        unsent.stored.cache?.let { cache -> events.saveCache(cache.copy(eventId = keptId), unsent.timeRanges.map { it.copy(eventId = keptId) }) }
+        pendingUploads.save(unsent.upload.copy(eventId = keptId))
     }
 
     internal suspend fun queueEditMadeBeforeUpload(id: String, documentBefore: JsonElement, editedDocument: JsonElement) {
