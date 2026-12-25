@@ -243,13 +243,14 @@ class EventStore(
     suspend fun addTestEvent(data: OpenEvnt): String = add(localEventOf(data, isTestEvent = true))
 
     suspend fun addToFolio(data: OpenEvnt): String {
-        val uploaded = try {
-            folio.create(data.toJson().toString())
+        val id = database.withWriteTransaction { addLocal(data).also { queueUpload(it, PendingUploadKind.Create) } }
+        try {
+            uploadToFolio(id)
         } catch (failed: Exception) {
-            if (!failed.meansNoAnswer()) throw failed
-            return addLocal(data).also { queueUpload(it, PendingUploadKind.Create, failed) }
+            withContext(NonCancellable) { if (events.findEvent(id)?.event?.source is EventSource.Local) events.deleteEvent(id) }
+            throw failed
         }
-        return add(resolver.resolve(ResolvedEvent(source = uploaded.source, format = EventFormat.OpenEvnt, editToken = uploaded.editToken)))
+        return id
     }
 
     suspend fun removeTestEvents() {

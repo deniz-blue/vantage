@@ -417,4 +417,40 @@ class FolioSharingTest {
         assertEquals("Movie night", nameOf(id))
         assertNull(store.observePendingUpload(id).first())
     }
+
+    @Test
+    fun aNewFolioEventIsStillThereAfterTheProcessDiesWhileSendingIt() = runTest {
+        folio.whileCreating = { throw ProcessKilled() }
+
+        assertFailsWith<ProcessKilled> { store.addToFolio(made("Movie night")) }
+
+        val kept = store.observeList().first().single()
+        assertEquals("Movie night", kept.data?.name?.get("en"))
+        assertEquals(PendingUploadKind.Create, store.observePendingUpload(assertNotNull(kept.id)).first()?.kind)
+    }
+
+    @Test
+    fun aCancelledNewFolioEventLeavesNothingBehind() = runTest {
+        val sending = CompletableDeferred<Unit>()
+        folio.whileCreating = {
+            sending.complete(Unit)
+            awaitCancellation()
+        }
+
+        val adding = launch { store.addToFolio(made("Movie night")) }
+        sending.await()
+        adding.cancelAndJoin()
+
+        assertEquals(emptyList(), store.observeList().first())
+    }
+
+    @Test
+    fun anEventMadeOnFolioKeepsItsContentWhenItCannotBeReadBack() = runTest {
+        folio.whileReading = { throw IOException("Unable to resolve host") }
+
+        val id = store.addToFolio(made("Movie night"))
+
+        assertEquals(EventSource.Folio("f1", FOLIO), store.find(id)?.source)
+        assertEquals("Movie night", nameOf(id))
+    }
 }
