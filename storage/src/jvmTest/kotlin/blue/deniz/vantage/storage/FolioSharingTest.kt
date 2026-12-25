@@ -453,4 +453,20 @@ class FolioSharingTest {
         assertEquals(EventSource.Folio("f1", FOLIO), store.find(id)?.source)
         assertEquals("Movie night", nameOf(id))
     }
+
+    @Test
+    fun theEditTokenSurvivesTheProcessDyingRightAfterTheUpload() = runTest {
+        folio.isUnreachable = true
+        val id = store.addToFolio(made("Movie night"))
+        folio.isUnreachable = false
+        folio.whileCreating = {
+            folio.whileCreating = {}
+            clock.beforeNextRead = { throw ProcessKilled() }
+        }
+
+        assertFailsWith<ProcessKilled> { store.uploadPending() }
+        store.uploadPending()
+
+        assertEquals(EDIT_TOKEN, store.find(id)?.editToken)
+    }
 }

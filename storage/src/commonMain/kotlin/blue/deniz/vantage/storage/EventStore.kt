@@ -449,11 +449,13 @@ class EventStore(
         val uploaded = folio.create(raw)
         withContext(NonCancellable) {
             sourceChange.withLock {
-                events.updateSource(id, uploaded.source)
-                uploaded.editToken?.let { saveEditToken(uploaded.source, it) }
-                val current = events.findEvent(id)
-                if (current != null && current.cache?.raw != raw) pendingUploads.save(PendingUploadEntity(id, PendingUploadKind.Replace, clock.now()))
-                else pendingUploads.delete(id)
+                database.withWriteTransaction {
+                    events.updateSource(id, uploaded.source)
+                    uploaded.editToken?.let { saveEditToken(uploaded.source, it) }
+                    val current = events.findEvent(id)
+                    if (current != null && current.cache?.raw != raw) pendingUploads.save(PendingUploadEntity(id, PendingUploadKind.Replace, clock.now()))
+                    else pendingUploads.delete(id)
+                }
             }
         }
         refresh(id)
