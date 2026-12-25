@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
@@ -99,12 +102,13 @@ fun EventPosterCard(
 ) {
     val occurrence = remember(event.data, now) { event.shownOccurrence(now) }
     val splash = remember(event.data) { event.data?.shownSplashMedia() }
+    var splashFailed by remember(splash) { mutableStateOf(false) }
     val venue = remember(event.data, preferredLanguages, formatting) { event.data?.venueLine(preferredLanguages) }
     Card(modifier.width(POSTER_WIDTH), onClick = onClick, onLongClick = onLongClick, border = selection.border(), contentPadding = PaddingValues()) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(POSTER_MEDIA_ASPECT_RATIO).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                if (splash == null) DateBlock(occurrence?.start?.let(formatting::dateBlockText), Modifier.align(Alignment.Center))
-                else OpenEvntImage(splash, preferredLanguages, Modifier.matchParentSize())
+                if (splash == null || (splashFailed && !splash.hasPlaceholder)) DateBlock(occurrence?.start?.let(formatting::dateBlockText), Modifier.align(Alignment.Center))
+                else OpenEvntImage(splash, preferredLanguages, Modifier.matchParentSize(), onFailed = { splashFailed = true })
                 if (selection != EventCardSelection.NotSelecting) SelectionMark(selection == EventCardSelection.Selected, Modifier.align(Alignment.TopEnd))
             }
             val dayLine = occurrence?.start?.let(formatting::formatShortDay)

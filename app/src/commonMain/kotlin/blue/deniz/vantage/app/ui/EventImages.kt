@@ -31,10 +31,19 @@ private const val BLURHASH_DECODE_SIZE = 32
 
 private fun hexColor(hex: String) = Color(0xFF000000 or hex.removePrefix("#").toLong(16))
 
+val Media.hasPlaceholder: Boolean
+    get() = presentation?.dominantColor != null || presentation?.blurhash != null
+
 @Composable
-fun EventBackground(media: Media, preferredLanguages: List<String>, modifier: Modifier = Modifier, dimAlpha: Float = BACKGROUND_DIM_ALPHA) {
+fun EventBackground(
+    media: Media,
+    preferredLanguages: List<String>,
+    modifier: Modifier = Modifier,
+    dimAlpha: Float = BACKGROUND_DIM_ALPHA,
+    onFailed: () -> Unit = {},
+) {
     Box(modifier.clipToBounds()) {
-        OpenEvntImage(media, preferredLanguages, Modifier.matchParentSize())
+        OpenEvntImage(media, preferredLanguages, Modifier.matchParentSize(), onFailed = onFailed)
         Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = dimAlpha)))
     }
 }

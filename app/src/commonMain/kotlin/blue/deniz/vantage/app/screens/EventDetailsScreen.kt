@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.ContentScale
 import blue.deniz.vantage.ui.SystemBackHandler
 import blue.deniz.vantage.app.ui.BACKGROUND_DIM_ALPHA
 import blue.deniz.vantage.app.ui.OpenEvntImage
+import blue.deniz.vantage.app.ui.hasPlaceholder
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.draw.shadow
@@ -335,7 +336,9 @@ private fun EventDetailsLayout(
 ) {
     val formatting = state.formatting
     val marks = rememberCalendarMarks(state, shown = true)
-    val cover = remember(event?.data) { event?.data?.shownSplashMedia() }
+    val splash = remember(event?.data) { event?.data?.shownSplashMedia() }
+    var failedSplash by remember { mutableStateOf<Media?>(null) }
+    val cover = splash?.takeUnless { it == failedSplash && !it.hasPlaceholder }
     val title = event?.data?.translatedName(state.preferredLanguages) ?: UNTITLED_EVENT.takeIf { event != null }
     val next = remember(event?.data, state.now) { event?.data?.nextOrLastOccurrenceAt(state.now) }
     val nextStatus = next?.let { event?.data?.statusOn(it) }
@@ -403,7 +406,7 @@ private fun EventDetailsLayout(
                 background = {
                     if (cover != null) {
                         AnimatedVisibility(viewingImage == null, Modifier.matchParentSize(), enter = fadeIn(), exit = fadeOut()) {
-                            EventBackground(cover, state.preferredLanguages, Modifier.sharedBounds(art, this).fillMaxSize(), dimAlpha = coverDimAlpha)
+                            EventBackground(cover, state.preferredLanguages, Modifier.sharedBounds(art, this).fillMaxSize(), dimAlpha = coverDimAlpha, onFailed = { failedSplash = cover })
                         }
                     }
                 },
