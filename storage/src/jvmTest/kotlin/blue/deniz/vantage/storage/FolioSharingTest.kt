@@ -469,4 +469,18 @@ class FolioSharingTest {
 
         assertEquals(EDIT_TOKEN, store.find(id)?.editToken)
     }
+
+    @Test
+    fun restoringARemovedEventRestoresItsQueuedUpload() = runTest {
+        val id = uploaded()
+        folio.isUnreachable = true
+        store.saveEdited(id, made("Movie night, moved"))
+
+        store.restore(assertNotNull(store.remove(id)))
+        folio.isUnreachable = false
+        store.uploadPending()
+
+        assertEquals("Movie night, moved", nameOf(id))
+        assertEquals("Movie night, moved", nameOnFolio())
+    }
 }

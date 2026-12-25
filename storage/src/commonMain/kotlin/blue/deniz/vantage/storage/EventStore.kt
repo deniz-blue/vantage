@@ -71,6 +71,7 @@ class RemovedEvent internal constructor(
     internal val stored: StoredEvent,
     internal val timeRanges: List<EventTimeRangeEntity>,
     internal val tagLinks: List<EventTagEntity>,
+    internal val pendingUpload: PendingUploadEntity? = null,
 ) {
     val source: EventSource get() = stored.event.source
 }
@@ -589,7 +590,7 @@ class EventStore(
 
     suspend fun remove(id: String): RemovedEvent? {
         val stored = events.findEvent(id) ?: return null
-        val removed = RemovedEvent(stored, events.timeRangesOf(id), tags.tagLinksOf(id))
+        val removed = RemovedEvent(stored, events.timeRangesOf(id), tags.tagLinksOf(id), pendingUploads.find(id))
         events.deleteEvent(id)
         (stored.event.source as? EventSource.Calendar)?.let { source ->
             hiddenCalendarEvents.upsert(HiddenCalendarEventEntity(source, stored.cache?.title, removed.timeRanges.minOfOrNull { it.startsAt }))
@@ -607,6 +608,7 @@ class EventStore(
         if (events.findEvent(stored.event.id) != null) return
         val tagIds = removed.tagLinks.map { it.tagId }.filter { tags.find(it) != null }
         place(stored.event, stored.cache, removed.timeRanges, stored.cache?.data?.id, tagIds)
+        removed.pendingUpload?.takeIf { events.findEvent(it.eventId) != null }?.let { pendingUploads.save(it) }
     }
 
     suspend fun removeAll() = events.deleteAllEvents()
