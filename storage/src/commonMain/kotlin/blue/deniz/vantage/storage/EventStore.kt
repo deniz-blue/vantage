@@ -85,6 +85,8 @@ class ForgottenCalendar internal constructor(
 
 class FollowedEvent(val uid: String, val event: ResolvedEvent)
 
+private class UnsentEdit(val upload: PendingUploadEntity, val eventBefore: StoredEvent, val timeRangesBefore: List<EventTimeRangeEntity>)
+
 internal class Placement(val keptId: String, val mergedTwins: Boolean)
 
 class RemovedTag internal constructor(
@@ -387,21 +389,22 @@ class EventStore(
     }
 
     private suspend fun saveEditedOnFolio(id: String, source: EventSource.Folio, data: OpenEvnt) {
-        val editToken = checkNotNull(storedEditTokenOf(source)) { "This event has no editing token here" }
+        checkNotNull(storedEditTokenOf(source)) { "This event has no editing token here" }
         val json = data.toJson().toString()
-        if (pendingUploads.find(id) != null) {
-            database.withWriteTransaction {
-                save(folioEventOf(id, source, json))
-                queueUpload(id, PendingUploadKind.Replace)
-            }
-            return
-        }
-        try {
-            save(folioEventOf(id, source, folio.replace(source, editToken, json)))
-        } catch (failed: Exception) {
-            if (!failed.meansNoAnswer()) throw failed
+        val unsent = database.withWriteTransaction<UnsentEdit?> {
+            val isAlreadyQueued = pendingUploads.find(id) != null
+            val eventBefore = checkNotNull(events.findEvent(id)) { "No event with id $id" }
+            val timeRangesBefore = events.timeRangesOf(id)
             save(folioEventOf(id, source, json))
-            queueUpload(id, PendingUploadKind.Replace, failed)
+            queueUpload(id, PendingUploadKind.Replace)
+            if (isAlreadyQueued) null else UnsentEdit(checkNotNull(pendingUploads.find(id)), eventBefore, timeRangesBefore)
+        } ?: return
+        try {
+            uploading.withLock { pendingUploads.find(id)?.takeIf { it.queuedAt == unsent.upload.queuedAt }?.let { upload(it) } }
+        } catch (failed: Exception) {
+            if (failed !is CancellationException && failed.meansNoAnswer()) return recordProblem(unsent.upload, failed.message, isStuck = false)
+            withContext(NonCancellable) { undo(unsent) }
+            throw failed
         }
     }
 
@@ -414,6 +417,14 @@ class EventStore(
     private suspend fun recordProblem(sent: PendingUploadEntity, problem: String?, isStuck: Boolean) = database.withWriteTransaction {
         val current = pendingUploads.find(sent.eventId)?.takeIf { it.queuedAt == sent.queuedAt } ?: return@withWriteTransaction
         pendingUploads.save(current.copy(problem = problem, isStuck = isStuck))
+    }
+
+    private suspend fun undo(unsent: UnsentEdit) = database.withWriteTransaction {
+        val id = unsent.upload.eventId
+        if (pendingUploads.find(id)?.queuedAt != unsent.upload.queuedAt) return@withWriteTransaction
+        events.updateFormat(id, unsent.eventBefore.event.format)
+        unsent.eventBefore.cache?.let { events.saveCache(it, unsent.timeRangesBefore) }
+        pendingUploads.delete(id)
     }
 
     private fun folioEventOf(id: String, source: EventSource.Folio, raw: String): ResolvedEvent =

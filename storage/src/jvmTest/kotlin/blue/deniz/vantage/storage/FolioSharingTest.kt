@@ -385,4 +385,36 @@ class FolioSharingTest {
         assertEquals("Movie night, second", nameOf(id))
         assertEquals("Movie night, second", nameOnFolio())
     }
+
+    @Test
+    fun anEditIsStillUploadedAfterTheProcessDiesWhileSendingIt() = runTest {
+        val id = uploaded()
+        folio.whileReplacing = {
+            folio.whileReplacing = {}
+            throw ProcessKilled()
+        }
+
+        assertFailsWith<ProcessKilled> { store.saveEdited(id, made("Movie night, moved")) }
+
+        assertEquals("Movie night, moved", nameOf(id))
+        store.uploadPending()
+        assertEquals("Movie night, moved", nameOnFolio())
+    }
+
+    @Test
+    fun aCancelledEditLeavesNothingBehind() = runTest {
+        val id = uploaded()
+        val sending = CompletableDeferred<Unit>()
+        folio.whileReplacing = {
+            sending.complete(Unit)
+            awaitCancellation()
+        }
+
+        val edit = launch { store.saveEdited(id, made("Movie night, moved")) }
+        sending.await()
+        edit.cancelAndJoin()
+
+        assertEquals("Movie night", nameOf(id))
+        assertNull(store.observePendingUpload(id).first())
+    }
 }
