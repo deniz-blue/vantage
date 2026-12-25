@@ -361,4 +361,28 @@ class FolioSharingTest {
         assertEquals("Movie night, moved", nameOnFolio())
         assertNull(store.observePendingUpload(id).first())
     }
+
+    @Test
+    fun anEditMadeWhileAnAnswerIsBeingStoredIsKept() = runTest {
+        val id = uploaded()
+        folio.isUnreachable = true
+        store.saveEdited(id, made("Movie night, first"))
+        folio.isUnreachable = false
+        var edit: Job? = null
+        folio.whileReplacing = {
+            folio.whileReplacing = {}
+            clock.beforeNextRead = {
+                val started = CoroutineScope(Dispatchers.Default).launch { store.saveEdited(id, made("Movie night, second")) }
+                runBlocking { withTimeoutOrNull(1000) { started.join() } }
+                edit = started
+            }
+        }
+
+        store.uploadPending()
+        assertNotNull(edit).join()
+        store.uploadPending()
+
+        assertEquals("Movie night, second", nameOf(id))
+        assertEquals("Movie night, second", nameOnFolio())
+    }
 }

@@ -390,8 +390,10 @@ class EventStore(
         val editToken = checkNotNull(storedEditTokenOf(source)) { "This event has no editing token here" }
         val json = data.toJson().toString()
         if (pendingUploads.find(id) != null) {
-            save(folioEventOf(id, source, json))
-            queueUpload(id, PendingUploadKind.Replace)
+            database.withWriteTransaction {
+                save(folioEventOf(id, source, json))
+                queueUpload(id, PendingUploadKind.Replace)
+            }
             return
         }
         try {
@@ -401,6 +403,12 @@ class EventStore(
             save(folioEventOf(id, source, json))
             queueUpload(id, PendingUploadKind.Replace, failed)
         }
+    }
+
+    private suspend fun storeFolioAnswer(sent: PendingUploadEntity, answer: ResolvedEvent) = database.withWriteTransaction {
+        if (pendingUploads.find(sent.eventId)?.queuedAt != sent.queuedAt) return@withWriteTransaction
+        save(answer)
+        pendingUploads.delete(sent.eventId)
     }
 
     private suspend fun recordProblem(sent: PendingUploadEntity, problem: String?, isStuck: Boolean) = database.withWriteTransaction {
@@ -474,10 +482,7 @@ class EventStore(
         when {
             source is EventSource.Folio -> {
                 val editToken = checkNotNull(storedEditTokenOf(source)) { "This event has no editing token here" }
-                val answer = folio.replace(source, editToken, raw)
-                if (pendingUploads.find(id)?.queuedAt != pending.queuedAt) return
-                save(folioEventOf(id, source, answer))
-                pendingUploads.deleteIfQueuedAt(id, pending.queuedAt)
+                storeFolioAnswer(pending, folioEventOf(id, source, folio.replace(source, editToken, raw)))
             }
             source.canUploadToFolio -> createOnFolio(id, raw)
             else -> pendingUploads.delete(id)
