@@ -442,7 +442,7 @@ internal fun ChangeNotificationsRow(state: AppState) {
     var refused by remember { mutableStateOf(false) }
     val requestPermission = rememberNotificationPermissionRequest { granted ->
         refused = !granted
-        if (granted) state.changeNotifiesAboutChanges(true)
+        if (granted) state.settings.changeNotifiesAboutChanges(true)
     }
     ListRow(
         "Notify About Changes",
@@ -450,7 +450,7 @@ internal fun ChangeNotificationsRow(state: AppState) {
         supporting = if (refused) "Android has notifications turned off for Vantage" else "Checks more often as events get closer",
         color = if (refused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         trailing = { ToggleSwitch(on) },
-        onClick = { if (on) state.changeNotifiesAboutChanges(false) else requestPermission() },
+        onClick = { if (on) state.settings.changeNotifiesAboutChanges(false) else requestPermission() },
     )
 }
 

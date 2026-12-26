@@ -41,7 +41,7 @@ internal fun parseJsonObject(text: String, what: String): JsonObject =
 
 private fun HttpResponse.revision() = Revision(etag = headers[HttpHeaders.ETag], lastModified = headers[HttpHeaders.LastModified])
 
-private fun HttpResponse.retryNotBefore(now: Instant): Instant? {
+internal fun HttpResponse.retryNotBefore(now: Instant): Instant? {
     val retryAfter = headers[HttpHeaders.RetryAfter]?.trim() ?: return null
     return retryAfter.toLongOrNull()?.let { now + it.seconds }
         ?: runCatching { Instant.fromEpochMilliseconds(retryAfter.fromHttpToGmtDate().timestamp) }.getOrNull()
@@ -49,7 +49,10 @@ private fun HttpResponse.retryNotBefore(now: Instant): Instant? {
 
 internal suspend fun HttpClient.getOk(url: String): HttpResponse {
     val response = get(url)
-    if (!response.status.isSuccess()) failure(EventError.Kind.Fetch, "$url answered ${response.status}", response.status.value)
+    if (!response.status.isSuccess()) {
+        val error = EventError(EventError.Kind.Fetch, "$url answered ${response.status}", response.status.value)
+        throw EventException(error, response.retryNotBefore(Clock.System.now()))
+    }
     return response
 }
 

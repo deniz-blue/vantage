@@ -18,6 +18,8 @@ import blue.deniz.vantage.storage.ChangedEvent
 import blue.deniz.vantage.core.SHORTEST_REFRESH_INTERVAL
 import directory.evnt.translate
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 const val EVENT_ID_EXTRA = "blue.deniz.vantage.EVENT_ID"
 const val MARKER_ID_EXTRA = "blue.deniz.vantage.MARKER_ID"
@@ -46,12 +48,13 @@ class EventChecksWorker(context: Context, parameters: WorkerParameters) : Corout
         val state = (applicationContext as AppStateOwner).appState
         val changed = state.store.refreshDueRemoteEvents()
         val notifications = applicationContext.getSystemService(NotificationManager::class.java)
-        if (changed.isNotEmpty() && notifications.areNotificationsEnabled()) {
+        if (changed.isNotEmpty() && state.settings.notifiesAboutChanges && notifications.areNotificationsEnabled()) {
             notifications.createNotificationChannel(
                 NotificationChannel(EVENT_CHANGES_CHANNEL, "Event Changes", NotificationManager.IMPORTANCE_DEFAULT),
             )
             changed.forEach { notifications.notify(it.id, 0, changeNotification(state, it)) }
         }
+        loadCatching { withContext(Dispatchers.Main) { state.calendars.syncDue() } }
         loadCatching { state.eventNotifications?.update() }
         return Result.success()
     }

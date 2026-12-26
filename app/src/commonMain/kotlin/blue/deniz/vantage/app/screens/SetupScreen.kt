@@ -154,7 +154,7 @@ fun SetupScreen(state: AppState) {
                 when (step) {
                     SetupStep.Notifications -> {
                         val requestPermission = rememberNotificationPermissionRequest { granted ->
-                            if (granted) state.changeNotifiesAboutChanges(true)
+                            if (granted) state.settings.changeNotifiesAboutChanges(true)
                             next()
                         }
                         Button("Allow Notifications", onClick = requestPermission, primary = true, modifier = Modifier.fillMaxWidth())

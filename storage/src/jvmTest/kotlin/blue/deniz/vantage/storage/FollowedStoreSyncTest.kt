@@ -30,6 +30,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 private const val STORE = "https://protocal.test/calendars/abc/"
@@ -76,8 +78,13 @@ class FollowedStoreSyncTest {
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()
 
-    private val store = EventStore(database, EventResolver(EventFetcher(client)), FolioClient(client))
-    private val followedStores = FollowedStoreSync(store, SmallsyncClient(client))
+    private val clock = object : Clock {
+        var now = Instant.parse("2026-11-01T00:00:00Z")
+        override fun now() = now
+    }
+
+    private val store = EventStore(database, EventResolver(EventFetcher(client), clock = clock), FolioClient(client), clock = clock)
+    private val followedStores = FollowedStoreSync(store, SmallsyncClient(client), clock)
 
     @AfterTest
     fun close() = database.close()
@@ -110,6 +117,28 @@ class FollowedStoreSyncTest {
         assertEquals(3, store.countEventsOf(follow))
         assertTrue(requests.none { it.headers.contains(HttpHeaders.Authorization) })
         assertTrue(requests.none { it.method == HttpMethod.Post })
+    }
+
+    @Test
+    fun aDueSyncOnlyFetchesTheEventsThatAreDueAndAnAskedForOneFetchesThemAll() = runTest {
+        val alpha = publishLink("Alpha")
+        fun fetches() = requests.count { it.url.toString() == alpha }.also { requests.clear() }
+        followedStores.sync(follow)
+        assertEquals(1, fetches())
+
+        followedStores.sync(follow, onlyDueEvents = true)
+        assertEquals(0, fetches())
+
+        clock.now += 1.days
+        followedStores.sync(follow, onlyDueEvents = true)
+        assertEquals(1, fetches())
+        followedStores.sync(follow, onlyDueEvents = true)
+        assertEquals(0, fetches())
+
+        pages[alpha] = documentAt(alpha, "Alpha Moved")
+        followedStores.sync(follow)
+        assertEquals(1, fetches())
+        assertEquals(listOf("Alpha Moved"), names())
     }
 
     @Test

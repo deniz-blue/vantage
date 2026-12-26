@@ -313,6 +313,9 @@ class EventStore(
         return EventWrite(EventEntity(id = id, source = event.source, format = event.format, createdAt = createdAt), cacheOf(id, event), timeRangesOf(id, event))
     }
 
+    internal suspend fun followedCopies(follow: SubscribedCalendar.Store): Map<String, ResolvedEvent> =
+        storedEventsOf(follow).mapValues { it.value.toResolvedEvent() }
+
     suspend fun syncFollowedStore(follow: SubscribedCalendar.Store, followed: List<FollowedEvent>, unreadUids: Set<String>) {
         database.withWriteTransaction {
             val stored = storedEventsOf(follow)
@@ -333,9 +336,11 @@ class EventStore(
                 }
                 taken += identity
                 val event = entry.event.copy(id = existing?.event?.id, source = EventSource.Calendar(follow, entry.uid), updatedAt = now)
+                val cache = existing?.cache
                 when {
                     existing == null -> added += addedWrite(event, now)
-                    existing.cache?.data != event.data -> changed += CacheWrite(cacheOf(existing.event.id, event), timeRangesOf(existing.event.id, event), replacedAt = now)
+                    cache?.data != event.data -> changed += CacheWrite(cacheOf(existing.event.id, event), timeRangesOf(existing.event.id, event), replacedAt = now)
+                    cache != null && cache.fetchAttemptedAt != event.fetchAttemptedAt -> events.upsertCache(cache.withFetchStateOf(entry.event))
                 }
             }
             val listed = followed.mapTo(HashSet()) { it.uid } + unreadUids
@@ -766,6 +771,15 @@ class EventStore(
         backup.followedStores.forEach { followStore(SubscribedCalendar.Store(it)) }
     }
 }
+
+private fun EventCacheEntity.withFetchStateOf(event: ResolvedEvent) = copy(
+    fetchError = event.fetchError,
+    parseError = event.parseError,
+    revision = event.revision,
+    fetchedAt = event.updatedAt,
+    fetchAttemptedAt = event.fetchAttemptedAt,
+    fetchNotBefore = event.fetchNotBefore,
+)
 
 private fun MarkerEntity.toMarker() = CalendarMarker(id, label, at)
 

@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        state.readClock()
+        state.enterForeground()
     }
 
     override fun onNewIntent(intent: Intent) {

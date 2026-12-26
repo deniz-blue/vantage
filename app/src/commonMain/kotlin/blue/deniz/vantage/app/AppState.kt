@@ -109,7 +109,7 @@ class AppState(
     val settings = AppSettings(settingsStorage, TimeZone.currentSystemDefault())
     val eventNotifications = eventNotifier?.let { EventNotifications(store, settings, settingsStorage, it, clock) }
     val calendarSelection = CalendarSelection(clock.todayIn(settings.timeZone))
-    val calendars = CalendarSync(store, calendarLinks, followedStores, deviceCalendars, settings, clock).also { it.syncAll() }
+    val calendars = CalendarSync(store, calendarLinks, followedStores, deviceCalendars, settings, clock)
     val timeZone get() = settings.timeZone
     var now by mutableStateOf(clock.now())
         private set
@@ -145,7 +145,12 @@ class AppState(
 
     init {
         store.testEventsShown = settings.testEventsShown
-        if (settings.notifiesAboutChanges) backgroundChecks?.schedule()
+        syncDueCalendars()
+        backgroundChecks?.let { checks ->
+            appScope.launch {
+                snapshotFlow { settings.anyNotificationsOn }.distinctUntilChanged().collect { if (it) checks.schedule() else checks.cancel() }
+            }
+        }
         if (settings.copiesEventsToPhoneCalendar) phoneCalendarCopying = startCopyingToPhoneCalendar()
         eventNotifications?.let { notifications ->
             appScope.launch {
@@ -186,8 +191,18 @@ class AppState(
             while (true) {
                 delay(60_000 - now.toEpochMilliseconds() % 60_000)
                 readClock()
+                syncDueCalendars()
             }
         }
+    }
+
+    fun enterForeground() {
+        readClock()
+        syncDueCalendars(rereadsPhoneCalendars = true)
+    }
+
+    private fun syncDueCalendars(rereadsPhoneCalendars: Boolean = false) {
+        appScope.launch { loadCatching { calendars.syncDue(rereadsPhoneCalendars) } }
     }
 
     fun readClock() {
@@ -195,11 +210,6 @@ class AppState(
         val reading = clock.now()
         if (reading.toLocalDateTime(timeZone).date != today) listsSplitAt = reading
         now = reading
-    }
-
-    fun changeNotifiesAboutChanges(notifies: Boolean) {
-        settings.changeNotifiesAboutChanges(notifies)
-        if (notifies) backgroundChecks?.schedule() else backgroundChecks?.cancel()
     }
 
     fun changeCopiesEventsToPhoneCalendar(copies: Boolean) {

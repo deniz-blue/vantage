@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import blue.deniz.vantage.ui.TypographyStyle
 import blue.deniz.vantage.core.StartReminderSettings
+import blue.deniz.vantage.core.CalendarSyncState
 import blue.deniz.vantage.core.SubscribedCalendar
 import kotlinx.datetime.IllegalTimeZoneException
 import kotlinx.datetime.LocalTime
@@ -32,9 +33,11 @@ private const val COPIES_EVENTS_TO_PHONE_CALENDAR_KEY = "copiesEventsToPhoneCale
 private const val THEME_ACCENT_KEY = "themeAccent"
 private const val MY_LOCATION_KEY = "myLocation"
 private const val SETUP_FINISHED_KEY = "setupFinished"
+private const val CALENDAR_SYNC_STATES_KEY = "calendarSyncStates"
 private const val EVENTS_VIEW_KEY_PREFIX = "eventsView."
 private const val FONT_SIZE_KEY_PREFIX = "fontSize."
 private val subscribedCalendarsJson = ListSerializer(SubscribedCalendar.serializer())
+private val calendarSyncStatesJson = ListSerializer(CalendarSyncState.serializer())
 
 enum class ThemeAccent(val storedName: String) {
     Purple("purple"),
@@ -77,6 +80,8 @@ class AppSettings(private val storage: KeyValueStorage, timeZoneAtStart: TimeZon
         private set
     var subscribedCalendars by mutableStateOf(emptyList<SubscribedCalendar>())
         private set
+    var calendarSyncStates by mutableStateOf(emptyMap<SubscribedCalendar, CalendarSyncState>())
+        private set
     var testEventsShown by mutableStateOf(false)
         private set
     var notifiesAboutChanges by mutableStateOf(false)
@@ -110,6 +115,7 @@ class AppSettings(private val storage: KeyValueStorage, timeZoneAtStart: TimeZon
         chosenTimeZone = storage.read(TIME_ZONE_KEY)?.let(::timeZoneOrNull)
         homeTiles = storage.read(HOME_TILES_KEY)?.let(::homeTilesOfJson) ?: DEFAULT_HOME_TILES
         subscribedCalendars = storage.read(SUBSCRIBED_CALENDARS_KEY)?.let(::subscribedCalendarsOfJson).orEmpty()
+        calendarSyncStates = storage.read(CALENDAR_SYNC_STATES_KEY)?.let(::calendarSyncStatesOfJson).orEmpty().associateBy { it.calendar }
         testEventsShown = storage.read(TEST_EVENTS_SHOWN_KEY) == "true"
         notifiesAboutChanges = storage.read(NOTIFIES_ABOUT_CHANGES_KEY) == "true"
         startReminders = StartReminderSettings(
@@ -192,6 +198,12 @@ class AppSettings(private val storage: KeyValueStorage, timeZoneAtStart: TimeZon
         storage.write(SUBSCRIBED_CALENDARS_KEY, Json.encodeToString(subscribedCalendarsJson, calendars).takeIf { calendars.isNotEmpty() })
     }
 
+    fun changeCalendarSyncState(calendar: SubscribedCalendar, state: CalendarSyncState?) {
+        calendarSyncStates = if (state == null) calendarSyncStates - calendar else calendarSyncStates + (calendar to state)
+        val json = Json.encodeToString(calendarSyncStatesJson, calendarSyncStates.values.toList())
+        storage.write(CALENDAR_SYNC_STATES_KEY, json.takeIf { calendarSyncStates.isNotEmpty() })
+    }
+
     fun finishSetup() {
         setupFinished = true
         storage.write(SETUP_FINISHED_KEY, "true")
@@ -238,6 +250,14 @@ private fun leadsOfStored(text: String) = text.split(",").mapNotNull { it.toLong
 
 private fun localTimeOrNull(text: String) = try {
     LocalTime.parse(text)
+} catch (_: IllegalArgumentException) {
+    null
+}
+
+private fun calendarSyncStatesOfJson(text: String) = try {
+    Json.decodeFromString(calendarSyncStatesJson, text)
+} catch (_: SerializationException) {
+    null
 } catch (_: IllegalArgumentException) {
     null
 }

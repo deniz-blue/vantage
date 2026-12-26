@@ -13,6 +13,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -62,7 +64,7 @@ data class SmallsyncAccess(val storeUrl: String, val token: String? = null) {
     val normalizedStoreUrl get() = storeUrl.trim().let { if (it.endsWith("/")) it else "$it/" }
 }
 
-class SmallsyncException(val status: Int, val error: String?, message: String) : Exception(message) {
+class SmallsyncException(val status: Int, val error: String?, message: String, val retryNotBefore: Instant? = null) : Exception(message) {
     val isTokenRefused get() = status == HttpStatusCode.Unauthorized.value
 }
 
@@ -153,7 +155,8 @@ class SmallsyncClient(private val client: HttpClient) {
             } catch (_: IllegalArgumentException) {
                 ErrorAnswer()
             }
-            throw SmallsyncException(response.status.value, problem.error, problem.message ?: "The store answered ${response.status}")
+            val message = problem.message ?: "The store answered ${response.status}"
+            throw SmallsyncException(response.status.value, problem.error, message, response.retryNotBefore(Clock.System.now()))
         }
         return smallsyncJson.decodeFromString(serializer, body)
     }

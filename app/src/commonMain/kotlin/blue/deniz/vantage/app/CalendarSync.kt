@@ -9,9 +9,13 @@ import blue.deniz.vantage.app.screens.LoadState
 import blue.deniz.vantage.app.screens.loadCatching
 import blue.deniz.vantage.core.CalendarLinkAnswer
 import blue.deniz.vantage.core.CalendarLinkReader
+import blue.deniz.vantage.core.CalendarSyncState
 import blue.deniz.vantage.core.DeviceCalendars
+import blue.deniz.vantage.core.EventException
 import blue.deniz.vantage.core.EventSource
+import blue.deniz.vantage.core.SmallsyncException
 import blue.deniz.vantage.core.SubscribedCalendar
+import blue.deniz.vantage.core.isDueForSync
 import blue.deniz.vantage.storage.EventStore
 import blue.deniz.vantage.storage.FollowedStoreSync
 import blue.deniz.vantage.storage.ForgottenCalendar
@@ -47,10 +51,12 @@ class CalendarSync(
 ) {
     var syncing by mutableStateOf(false)
         private set
-    var lastSyncedAt by mutableStateOf<Instant?>(null)
+    var lastSyncedAt by mutableStateOf(settings.calendarSyncStates.values.maxOfOrNull { it.attemptedAt })
         private set
-    val failures = mutableStateMapOf<SubscribedCalendar, String>()
-    val linkNames = mutableStateMapOf<SubscribedCalendar.Link, String>()
+    val failures: Map<SubscribedCalendar, String>
+        get() = settings.calendarSyncStates.values.mapNotNull { state -> state.failure?.let { state.calendar to it } }.toMap()
+    val linkNames: Map<SubscribedCalendar, String>
+        get() = settings.calendarSyncStates.values.mapNotNull { state -> state.name?.let { state.calendar to it } }.toMap()
     private val deviceCalendarColors = mutableStateMapOf<SubscribedCalendar.OnDevice, Int>()
 
     private val scope = MainScope()
@@ -71,6 +77,19 @@ class CalendarSync(
         scope.launch { syncing { (settings.subscribedCalendars + store.followedStores()).forEach { sync(it) } } }
     }
 
+    suspend fun syncDue(rereadsPhoneCalendars: Boolean = false) {
+        if (dueCalendars(rereadsPhoneCalendars).isEmpty()) return
+        syncing { dueCalendars(rereadsPhoneCalendars).forEach { sync(it, onlyDueEvents = true) } }
+    }
+
+    private suspend fun dueCalendars(rereadsPhoneCalendars: Boolean): List<SubscribedCalendar> {
+        val now = clock.now()
+        return (settings.subscribedCalendars + store.followedStores()).filter { calendar ->
+            rereadsPhoneCalendars && calendar is SubscribedCalendar.OnDevice ||
+                calendar.isDueForSync(settings.calendarSyncStates[calendar], now)
+        }
+    }
+
     fun subscribe(calendar: SubscribedCalendar) {
         if (calendar in settings.subscribedCalendars) return
         settings.changeSubscribedCalendars(settings.subscribedCalendars + calendar)
@@ -84,7 +103,7 @@ class CalendarSync(
     fun unsubscribe(calendar: SubscribedCalendar, onForgotten: (RemovedSubscription) -> Unit = {}) {
         val position = settings.subscribedCalendars.indexOf(calendar)
         if (calendar !is SubscribedCalendar.Store) settings.changeSubscribedCalendars(settings.subscribedCalendars - calendar)
-        failures.remove(calendar)
+        settings.changeCalendarSyncState(calendar, null)
         scope.launch { onForgotten(RemovedSubscription(position, running.withLock { store.forgetCalendar(calendar) })) }
     }
 
@@ -119,27 +138,42 @@ class CalendarSync(
         }
     }
 
-    private suspend fun sync(calendar: SubscribedCalendar) {
+    private suspend fun sync(calendar: SubscribedCalendar, onlyDueEvents: Boolean = false) {
+        val attemptedAt = clock.now()
         var unread = 0
+        var name = settings.calendarSyncStates[calendar]?.name
+        var retryNotBefore: Instant? = null
         val loaded = loadCatching {
-            when (calendar) {
-                is SubscribedCalendar.Link -> syncLink(calendar)
-                is SubscribedCalendar.OnDevice -> syncPhoneCalendar(calendar)
-                is SubscribedCalendar.Store -> unread = followedStores.sync(calendar)
+            try {
+                when (calendar) {
+                    is SubscribedCalendar.Link -> name = syncLink(calendar) ?: name
+                    is SubscribedCalendar.OnDevice -> syncPhoneCalendar(calendar)
+                    is SubscribedCalendar.Store -> unread = followedStores.sync(calendar, onlyDueEvents)
+                }
+            } catch (failed: EventException) {
+                retryNotBefore = failed.retryNotBefore
+                throw failed
+            } catch (failed: SmallsyncException) {
+                retryNotBefore = failed.retryNotBefore
+                throw failed
             }
         }
-        when {
-            loaded is LoadState.Failed -> failures[calendar] = loaded.message
-            unread > 0 -> failures[calendar] = if (unread == 1) "Couldn't read 1 event" else "Couldn't read $unread events"
-            else -> failures.remove(calendar)
+        val failure = when {
+            loaded is LoadState.Failed -> loaded.message
+            unread == 1 -> "Couldn't read 1 event"
+            unread > 1 -> "Couldn't read $unread events"
+            else -> null
         }
+        val isStillSubscribed = calendar is SubscribedCalendar.Store || calendar in settings.subscribedCalendars
+        val state = CalendarSyncState(calendar, attemptedAt, retryNotBefore, failure, name)
+        settings.changeCalendarSyncState(calendar, state.takeIf { isStillSubscribed })
     }
 
-    private suspend fun syncLink(link: SubscribedCalendar.Link) {
+    private suspend fun syncLink(link: SubscribedCalendar.Link): String? {
         when (val answer = withContext(Dispatchers.Default) { links.read(link, syncedDays(), readOptions()) }) {
             is CalendarLinkAnswer.ICalendar -> {
-                answer.contents.name?.let { linkNames[link] = it }
                 store.syncCalendar(link, answer.contents.entries)
+                return answer.contents.name
             }
             CalendarLinkAnswer.OpenEvntIndex -> {
                 store.keepFollowedEventsAsOwn(link)
@@ -150,6 +184,7 @@ class CalendarSync(
                 settings.changeSubscribedCalendars(settings.subscribedCalendars - link)
             }
         }
+        return null
     }
 
     private suspend fun syncPhoneCalendar(calendar: SubscribedCalendar.OnDevice) {
