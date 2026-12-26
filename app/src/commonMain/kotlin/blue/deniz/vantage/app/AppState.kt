@@ -191,6 +191,7 @@ class AppState(
     }
 
     fun readClock() {
+        settings.detectTimeZone(TimeZone.currentSystemDefault())
         val reading = clock.now()
         if (reading.toLocalDateTime(timeZone).date != today) listsSplitAt = reading
         now = reading

@@ -64,7 +64,9 @@ private fun isPortableKey(key: String) =
     key in PORTABLE_KEYS || key.startsWith(EVENTS_VIEW_KEY_PREFIX) || key.startsWith(FONT_SIZE_KEY_PREFIX)
 
 @Stable
-class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: TimeZone) {
+class AppSettings(private val storage: KeyValueStorage, timeZoneAtStart: TimeZone) {
+    var detectedTimeZone by mutableStateOf(timeZoneAtStart)
+        private set
     var contentLanguage by mutableStateOf(DEFAULT_CONTENT_LANGUAGE)
         private set
     val preferredLanguages get() = listOf(contentLanguage, DEFAULT_CONTENT_LANGUAGE).distinct()
@@ -169,6 +171,10 @@ class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: Ti
     fun changeContentLanguage(code: String) {
         contentLanguage = code
         storage.write(CONTENT_LANGUAGE_KEY, code.takeIf { it != DEFAULT_CONTENT_LANGUAGE })
+    }
+
+    fun detectTimeZone(zone: TimeZone) {
+        detectedTimeZone = zone
     }
 
     fun changeTimeZone(zone: TimeZone) {

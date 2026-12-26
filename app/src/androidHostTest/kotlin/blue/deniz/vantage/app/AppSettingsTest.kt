@@ -41,6 +41,20 @@ class AppSettingsTest {
     }
 
     @Test
+    fun aNewDeviceTimeZoneIsUsedUnlessOneWasChosen() {
+        val settings = settingsWith()
+
+        settings.detectTimeZone(TimeZone.of("Asia/Tokyo"))
+
+        assertEquals(TimeZone.of("Asia/Tokyo"), settings.timeZone)
+
+        settings.changeTimeZone(TimeZone.of("Europe/Vilnius"))
+        settings.detectTimeZone(TimeZone.of("Europe/Riga"))
+
+        assertEquals(TimeZone.of("Europe/Vilnius"), settings.timeZone)
+    }
+
+    @Test
     fun aPhoneCalendarInAnOlderBackupIsIgnored() {
         val here = settingsWith(UNI)
 

@@ -143,7 +143,9 @@ class EndOngoingEventReceiver : BroadcastReceiver() {
 
 class EventNotificationsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val notifications = (context.applicationContext as AppStateOwner).appState.eventNotifications ?: return
+        val state = (context.applicationContext as AppStateOwner).appState
+        state.readClock()
+        val notifications = state.eventNotifications ?: return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
