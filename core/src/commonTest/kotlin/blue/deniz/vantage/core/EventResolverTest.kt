@@ -22,6 +22,20 @@ private val OPENEVNT = """{"v":"0.2","id":"urn:uuid:7","name":{"en":"Picnic"},"o
 
 class EventResolverTest {
     @Test
+    fun aWallTimeWithoutAZoneIsReadInTheZoneAskedForAtTheTime() {
+        val resolver = FakeServer(emptyMap()).resolver()
+        val unzoned = ResolvedEvent(format = EventFormat.ICalendar, raw = CALENDAR.replace("150000Z", "180000").replace("190000Z", "200000"))
+        var chosen = "Europe/Vilnius"
+        resolver.timeZoneId = { chosen }
+
+        fun startRead() = resolver.parse(unzoned).data?.occurrences?.single()?.start.toString()
+
+        assertEquals("2026-09-06T18:00[Europe/Vilnius]", startRead())
+        chosen = "Asia/Tokyo"
+        assertEquals("2026-09-06T18:00[Asia/Tokyo]", startRead())
+    }
+
+    @Test
     fun fetchesInfersAndParsesACalendarFile() = runTest {
         val server = FakeServer(mapOf("https://example.com/feed" to { respond(CALENDAR, headers = headersOf(HttpHeaders.ETag, "\"v1\"")) }))
         val event = server.resolver().resolve(ResolvedEvent(source = EventSource.Http("https://example.com/feed")))

@@ -89,7 +89,7 @@ private fun ContentLine.text() = unescapeText(value).takeIf { it.isNotBlank() }
 private fun ContentLine.dateOrNull(fallbackTimeZoneId: String, exclusiveEnd: Boolean = false): PartialDate? {
     val value = value.trim()
     val zoneOf = { candidate: String? ->
-        candidate?.takeIf(PartialDate::isTimeZoneId) ?: fallbackTimeZoneId
+        candidate?.let { it.takeIf(PartialDate::isTimeZoneId) ?: ianaZoneIdByWindowsZoneId[it] } ?: fallbackTimeZoneId
     }
     DATE_TIME_VALUE.matchEntire(value)?.destructured?.let { (year, month, day, hour, minute, _, utc) ->
         val zone = if (utc.isNotEmpty()) "UTC" else zoneOf(parameters["TZID"])

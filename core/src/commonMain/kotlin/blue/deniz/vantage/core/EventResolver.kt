@@ -21,6 +21,8 @@ class EventResolver(
     private val convertOptions: ConvertOptions = ConvertOptions(),
     private val clock: Clock = Clock.System,
 ) {
+    var timeZoneId: () -> String = { convertOptions.timeZoneId }
+
     suspend fun resolve(event: ResolvedEvent): ResolvedEvent = parseIfMissing(if (event.raw == null) fetch(event) else event)
 
     suspend fun refresh(event: ResolvedEvent): ResolvedEvent {
@@ -63,7 +65,8 @@ class EventResolver(
         val raw = event.raw ?: return event
         val format = if (event.format == EventFormat.Unknown) inferEventFormat(raw) else event.format
         return try {
-            event.copy(format = format, data = parseEvent(raw, format, event.source, convertOptions), parseError = null)
+            val options = convertOptions.copy(timeZoneId = timeZoneId())
+            event.copy(format = format, data = parseEvent(raw, format, event.source, options), parseError = null)
         } catch (failed: Exception) {
             event.copy(format = format, data = null, parseError = failed.toParseError())
         }

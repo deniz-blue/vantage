@@ -145,6 +145,7 @@ class AppState(
 
     init {
         store.testEventsShown = settings.testEventsShown
+        store.resolver.timeZoneId = { settings.timeZone.id }
         eventNotifications?.let { notifications -> store.onRemoteChange = { notifications.showChange(it) } }
         syncDueCalendars()
         backgroundChecks?.let { checks ->

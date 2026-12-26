@@ -179,9 +179,24 @@ class ICalendarTest {
             ConvertOptions(timeZoneId = "Europe/Riga"),
         )
         assertEquals(
-            listOf("2026-11-14T18:00[Europe/Vilnius]", "2026-11-21T18:00[Europe/Riga]", "2026-11-28T18:00[Europe/Riga]"),
+            listOf("2026-11-14T18:00[Europe/Vilnius]", "2026-11-21T18:00[Europe/Kiev]", "2026-11-28T18:00[Europe/Riga]"),
             event.occurrences?.map { it.start.toString() },
         )
+    }
+
+    @Test
+    fun everyWindowsZoneMapsToAZoneThisPlatformKnows() {
+        assertEquals(emptyList(), ianaZoneIdByWindowsZoneId.values.filterNot(PartialDate::isTimeZoneId))
+    }
+
+    @Test
+    fun readsTheZoneNamesOutlookWrites() {
+        val event = ICalendar.read(
+            calendar("BEGIN:VEVENT", "UID:1", "DTSTART;TZID=Pacific Standard Time:20260115T090000", "END:VEVENT"),
+            ConvertOptions(timeZoneId = "Europe/Vilnius"),
+        )
+
+        assertEquals("2026-01-15T09:00[America/Los_Angeles]", event.occurrences?.single()?.start.toString())
     }
 
     @Test
