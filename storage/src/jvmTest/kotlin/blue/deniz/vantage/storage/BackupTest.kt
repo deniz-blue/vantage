@@ -84,6 +84,18 @@ class BackupTest {
     }
 
     @Test
+    fun aBackupCarriesFollowedStores() = runTest {
+        val follow = SubscribedCalendar.Store("https://smallsync.example/s/party")
+        exporting.followStore(follow)
+
+        val text = exporting.exportBackup().toJson()
+        importing.importBackup(Backup.fromJson(text))
+        importing.importBackup(Backup.fromJson(text))
+
+        assertEquals(listOf(follow), importing.followedStores())
+    }
+
+    @Test
     fun aBackupFromBeforeTheRenameStillGivesEventsTheirCreationTime() {
         val text = """{"vantageBackup":1,"exportedAt":"2026-11-01T00:00:00Z","events":[{"id":"e1","source":{"type":"local"},"format":"directory.evnt.event","addedAt":"2026-10-01T09:00:00Z"}]}"""
 

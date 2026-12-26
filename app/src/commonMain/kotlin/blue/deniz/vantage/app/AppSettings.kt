@@ -123,12 +123,23 @@ class AppSettings(private val storage: KeyValueStorage, val detectedTimeZone: Ti
         eventsViews.clear()
     }
 
-    fun portableValues(): Map<String, String> =
-        storage.keys().filter(::isPortableKey).mapNotNull { key -> storage.read(key)?.let { key to it } }.toMap()
+    fun portableValues(): Map<String, String> {
+        val values = storage.keys().filter(::isPortableKey).mapNotNull { key -> storage.read(key)?.let { key to it } }.toMap()
+        val links = subscribedCalendars.filterNot { it is SubscribedCalendar.OnDevice }
+        return if (links.isEmpty()) values - SUBSCRIBED_CALENDARS_KEY
+        else values + (SUBSCRIBED_CALENDARS_KEY to Json.encodeToString(subscribedCalendarsJson, links))
+    }
 
     fun replacePortableValues(values: Map<String, String>) {
-        values.filterKeys(::isPortableKey).forEach { (key, value) -> storage.write(key, value) }
+        values.filterKeys(::isPortableKey).forEach { (key, value) ->
+            if (key == SUBSCRIBED_CALENDARS_KEY) addSubscribedCalendarsOf(value) else storage.write(key, value)
+        }
         readStoredValues()
+    }
+
+    private fun addSubscribedCalendarsOf(json: String) {
+        val added = subscribedCalendarsOfJson(json).orEmpty().filterNot { it is SubscribedCalendar.OnDevice }
+        changeSubscribedCalendars((subscribedCalendars + added).distinct())
     }
 
     fun eventsViewOf(screen: String, default: EventsView): EventsView =

@@ -731,6 +731,7 @@ class EventStore(
             markers = observeMarkers().first(),
             periods = observePeriods().first(),
             hiddenCalendarEvents = hiddenCalendarEvents.all().map { BackupHiddenCalendarEvent(it.source, it.title, it.startsAt) },
+            followedStores = followedStores().map { it.url },
         )
     }
 
@@ -762,6 +763,7 @@ class EventStore(
         backup.markers.forEach { saveMarker(it) }
         backup.periods.forEach { savePeriod(it) }
         backup.hiddenCalendarEvents.forEach { hiddenCalendarEvents.upsert(HiddenCalendarEventEntity(it.source, it.title, it.startsAt)) }
+        backup.followedStores.forEach { followStore(SubscribedCalendar.Store(it)) }
     }
 }
 

@@ -27,6 +27,7 @@ data class Backup(
     val periods: List<CalendarPeriod> = emptyList(),
     val hiddenCalendarEvents: List<BackupHiddenCalendarEvent> = emptyList(),
     val settings: Map<String, String> = emptyMap(),
+    val followedStores: List<String> = emptyList(),
 ) {
     fun toJson(): String = backupJson.encodeToString(serializer(), this)
 
