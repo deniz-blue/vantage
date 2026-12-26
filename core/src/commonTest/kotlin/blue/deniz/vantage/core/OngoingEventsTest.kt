@@ -48,6 +48,19 @@ class OngoingEventsTest {
     }
 
     @Test
+    fun atAGlanceKeepsAStartedEventWithoutAnEndAndLeavesOutCalledOffOnes() {
+        val started = ResolvedEvent(id = "open-ended", data = eventOn(Occurrence(start = PartialDate.Time(2026, 11, 21, 18, 0, VILNIUS))))
+        val cancelled = ResolvedEvent(id = "cancelled", data = eventOn(evening, status = OpenEvnt.Status.Cancelled))
+        val postponed = ResolvedEvent(id = "postponed", data = eventOn(evening, status = OpenEvnt.Status.Postponed))
+        val later = ResolvedEvent(id = "later", data = eventOn(Occurrence(start = PartialDate.Time(2026, 11, 21, 21, 0, VILNIUS))))
+
+        val glance = ongoingAndUpcoming(listOf(cancelled, started, postponed, later), Instant.parse("2026-11-21T16:05:00Z"), halfPastTen, upcomingShown = 2)
+
+        assertEquals(listOf("open-ended"), glance.ongoing.map { it.id })
+        assertEquals(listOf("later"), glance.upcoming.map { it.id })
+    }
+
+    @Test
     fun onlyATimedStartWithoutAnEndIsOpenEnded() {
         assertTrue(Occurrence(start = PartialDate.Time(2026, 11, 21, 18, 0, VILNIUS)).isOpenEnded)
         assertFalse(evening.isOpenEnded)

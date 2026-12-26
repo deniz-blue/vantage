@@ -33,6 +33,22 @@ fun OpenEvnt.nextOngoingChangeAfter(now: Instant, timeOfDayForDayOnlyStarts: Loc
     .filter { it > now }
     .minOrNull()
 
+data class OngoingAndUpcoming(val ongoing: List<ResolvedEvent>, val upcoming: List<ResolvedEvent>)
+
+fun ongoingAndUpcoming(
+    events: List<ResolvedEvent>,
+    now: Instant,
+    timeOfDayForDayOnlyStarts: LocalTime,
+    upcomingShown: Int,
+): OngoingAndUpcoming {
+    val (ongoing, others) = events.partition { it.data?.ongoingOccurrenceAt(now, timeOfDayForDayOnlyStarts) != null }
+    val upcoming = others.mapNotNull { event ->
+        val range = event.data?.nextOccurrenceAt(now)?.ongoingRange(timeOfDayForDayOnlyStarts)
+        range?.takeIf { it.start > now }?.let { event to it.start }
+    }
+    return OngoingAndUpcoming(ongoing, upcoming.sortedBy { it.second }.take(upcomingShown).map { it.first })
+}
+
 private fun OpenEvnt.occurrencesThatCanBeOngoing(): List<Occurrence> {
     if (status == OpenEvnt.Status.Postponed) return emptyList()
     return occurrences.orEmpty()

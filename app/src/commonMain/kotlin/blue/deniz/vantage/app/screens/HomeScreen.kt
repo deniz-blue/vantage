@@ -66,6 +66,8 @@ import blue.deniz.vantage.ui.ScreenHeader
 import blue.deniz.vantage.ui.SectionTitle
 import blue.deniz.vantage.ui.Spacing
 import blue.deniz.vantage.ui.Text
+import blue.deniz.vantage.core.OPEN_ENDED_ONGOING_LIMIT
+import blue.deniz.vantage.core.ongoingAndUpcoming
 import blue.deniz.vantage.core.AppSchemes
 import blue.deniz.vantage.core.TimeFilter
 import blue.deniz.vantage.core.coordinates
@@ -95,8 +97,6 @@ import blue.deniz.vantage.ui.Card
 import blue.deniz.vantage.app.ui.UNTITLED_EVENT
 import blue.deniz.vantage.app.ui.translatedName
 import blue.deniz.vantage.core.nextOccurrenceAt
-import blue.deniz.vantage.core.ongoingRange
-import kotlinx.datetime.LocalTime
 import directory.evnt.PartialDate
 import kotlin.time.Instant
 
@@ -185,11 +185,13 @@ private fun AtAGlanceTile(state: AppState, title: String, onChooseMyLocation: ()
     val today = state.today
     val periods = remember(marks, formatting, now) { marks?.let { formatting.periodSpans(it.periodsAt(now)) } }.orEmpty()
     val query = remember(state.listsSplitAt) {
-        EventListQuery(from = state.listsSplitAt, order = EventListQuery.Order.Start, limit = GLANCE_EVENTS_READ)
+        EventListQuery(from = state.listsSplitAt - OPEN_ENDED_ONGOING_LIMIT, order = EventListQuery.Order.Start, limit = GLANCE_EVENTS_READ)
     }
     val events = collectAcrossSession("at a glance", query) { state.store.observeList(query) }.orEmpty()
     val timeOfDayForDayOnlyStarts = state.settings.timeOfDayDayOnlyEventsBecomeOngoing
-    val (ongoing, upcoming) = remember(events, now, timeOfDayForDayOnlyStarts) { ongoingAndUpcoming(events, now, timeOfDayForDayOnlyStarts) }
+    val (ongoing, upcoming) = remember(events, now, timeOfDayForDayOnlyStarts) {
+        ongoingAndUpcoming(events, now, timeOfDayForDayOnlyStarts, GLANCE_UPCOMING_SHOWN)
+    }
     TileHeader(title)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (periods.isNotEmpty()) {
@@ -224,16 +226,6 @@ private fun AtAGlanceTile(state: AppState, title: String, onChooseMyLocation: ()
 
 private const val GLANCE_EVENTS_READ = 20
 private const val GLANCE_UPCOMING_SHOWN = 2
-
-private fun ongoingAndUpcoming(
-    events: List<ResolvedEvent>,
-    now: Instant,
-    timeOfDayForDayOnlyStarts: LocalTime,
-): Pair<List<ResolvedEvent>, List<ResolvedEvent>> {
-    val dated = events.mapNotNull { event -> event.data?.nextOccurrenceAt(now)?.ongoingRange(timeOfDayForDayOnlyStarts)?.let { event to it } }
-    val (ongoing, upcoming) = dated.partition { (_, range) -> now in range }
-    return ongoing.map { it.first } to upcoming.sortedBy { it.second.start }.take(GLANCE_UPCOMING_SHOWN).map { it.first }
-}
 
 @Composable
 private fun GlanceEventRow(state: AppState, event: ResolvedEvent, now: Instant) {
