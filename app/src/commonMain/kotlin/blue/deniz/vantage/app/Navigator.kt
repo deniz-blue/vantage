@@ -9,6 +9,7 @@ import blue.deniz.vantage.core.SubscribedCalendar
 import directory.evnt.Occurrence
 import directory.evnt.OpenEvnt
 import directory.evnt.Venue
+import kotlin.random.Random
 import kotlinx.datetime.LocalDate
 
 sealed interface Route {
@@ -47,7 +48,7 @@ data class OpenedScreen(val route: Route, val openingId: Long)
 
 @Stable
 class Navigator(start: Route.Tab = Route.Home) {
-    private var openings = 0L
+    private var openings = Random.nextLong()
     private val backStack = mutableStateListOf(opening(start))
     private val clearActions = mutableMapOf<Int, () -> Unit>()
 

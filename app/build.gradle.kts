@@ -20,6 +20,7 @@ kotlin {
         compileSdk = 37
         minSdk = 26
         androidResources { enable = true }
+        withHostTest {}
     }
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     wasmJs {
@@ -48,6 +49,9 @@ kotlin {
             implementation(libs.reorderable)
             implementation(libs.compose.unstyled.drawer)
             implementation(libs.qrose)
+        }
+        getByName("androidHostTest").dependencies {
+            implementation(kotlin("test"))
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
