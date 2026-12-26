@@ -125,13 +125,8 @@ internal class RecordWriter(private val database: VantageDatabase, private val s
         private set
 
     suspend fun prepareEvent(id: String, value: JsonElement): PreparedEvent? {
-        val record = decodeRecord(EventRecord.serializer(), value)?.takeIf { it.source.isPortable() } ?: return null
-        val existing = events.findEvent(id)?.event
-        val needsData = when (record.source) {
-            is EventSource.Local -> true
-            else -> existing?.source != record.source
-        }
-        if (!needsData) return PreparedEvent(record, null)
+        val record = recordOf(value) ?: return null
+        if (!needsData(id, record)) return PreparedEvent(record, null)
         val event = ResolvedEvent(
             id = id,
             source = record.source,
@@ -142,6 +137,16 @@ internal class RecordWriter(private val database: VantageDatabase, private val s
         val resolved = if (record.source is EventSource.Remote) store.resolver.resolve(event) else store.resolver.parse(event)
         return PreparedEvent(record, resolved)
     }
+
+    suspend fun needsFetch(id: String, value: JsonElement): Boolean {
+        val record = recordOf(value) ?: return false
+        return record.source is EventSource.Remote && needsData(id, record)
+    }
+
+    private fun recordOf(value: JsonElement) = decodeRecord(EventRecord.serializer(), value)?.takeIf { it.source.isPortable() }
+
+    private suspend fun needsData(id: String, record: EventRecord) =
+        record.source is EventSource.Local || events.findEvent(id)?.event?.source != record.source
 
     suspend fun write(key: RecordKey, value: JsonElement?, preparedEvent: PreparedEvent?): Boolean =
         if (value == null) {

@@ -2,6 +2,7 @@ package blue.deniz.vantage.storage
 
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import blue.deniz.vantage.core.CalendarMarker
 import blue.deniz.vantage.core.EventFetcher
 import blue.deniz.vantage.core.EventResolver
 import blue.deniz.vantage.core.EventFormat
@@ -14,6 +15,7 @@ import blue.deniz.vantage.core.SmallsyncException
 import blue.deniz.vantage.core.SubscribedCalendar
 import blue.deniz.vantage.core.patched
 import directory.evnt.OpenEvnt
+import directory.evnt.PartialDate
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -133,6 +135,7 @@ private class FakeStore {
     val signIn = FakeSignInServer(STORE)
     val folio = mutableMapOf<String, String>()
     var folioIsUnreachable = false
+    var beforeAnswering: suspend (HttpRequestData) -> Unit = {}
 
     val logLength get() = log.size
 
@@ -221,7 +224,10 @@ private class Device(server: FakeStore) {
     private val client = HttpClient(MockEngine) {
         engine {
             dispatcher = Dispatchers.Unconfined
-            addHandler { request -> with(server) { answer(request) } }
+            addHandler { request ->
+                server.beforeAnswering(request)
+                with(server) { answer(request) }
+            }
         }
     }
     val database = Room.inMemoryDatabaseBuilder<VantageDatabase>()
@@ -778,6 +784,37 @@ class StoreSyncTest {
 
         assertEquals(party(name = """"en":"Birthday""""), phone.store.find(id)?.data)
         assertEquals(settled, server.logLength)
+    }
+
+    @Test
+    fun whatIsChangedHereWhileSyncingIsNotUndone() = runTest {
+        val quiz = CalendarMarker("quiz", "Quiz", PartialDate.parse("2026-11-30[Europe/Vilnius]"))
+        val id = sharedParty()
+        phone.store.saveMarker(quiz)
+        phone.sync.sync()
+        laptop.sync.sync()
+        laptop.store.saveMarker(quiz.copy(label = "Quiz moved"))
+        laptop.store.saveEdited(id, party(name = """"en":"Birthday""""))
+        laptop.store.addFromLink(WEB_EVENT)
+        laptop.sync.sync()
+        server.beforeAnswering = { request ->
+            if (request.url.toString() == WEB_EVENT) {
+                server.beforeAnswering = {}
+                phone.store.removeMarker(quiz.id)
+                phone.store.saveEdited(id, party(time = "18:00"))
+            }
+        }
+
+        phone.sync.sync()
+
+        val expected = party(name = """"en":"Birthday"""", time = "18:00")
+        assertEquals(emptyList(), phone.store.observeMarkers().first())
+        assertEquals(expected, phone.store.find(id)?.data)
+
+        laptop.sync.sync()
+
+        assertEquals(emptyList(), laptop.store.observeMarkers().first())
+        assertBothHave(id, expected)
     }
 
     private suspend fun uploadOnLaptopThenSync(id: String, phoneCanReachFolio: Boolean) {

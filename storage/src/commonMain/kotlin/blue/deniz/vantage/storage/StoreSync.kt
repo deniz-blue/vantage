@@ -237,34 +237,24 @@ class StoreSync(
             dao.saveStore(connection.copy(lastSeq = 0))
             return true
         }
-        val local = database.currentRecords()
         val now = clock.now()
-
-        val writes = LinkedHashMap<RecordKey, JsonElement?>()
-        val changes = mutableListOf<SmallsyncChange>()
-        val editsMadeBeforeUpload = mutableMapOf<String, DocumentEdit>()
-        for (key in base.keys + local.keys + server.keys) {
-            val before = base[key]
-            val remote = if (key in server) server[key] else before
-            val isAppliedHere = syncedRows[key]?.isAppliedHere ?: true
-            val current = if (isAppliedHere) local[key] else before
-            val merged = if (key.type == VantageRecordTypes.EVENT) mergedEventRecord(before, current, remote) else mergedRecord(before, current, remote)
-            if (key.type == VantageRecordTypes.EVENT) editMadeBeforeUpload(before, current, merged)?.let { editsMadeBeforeUpload[key.id] = it }
-            if (merged != current || !isAppliedHere) writes[key] = merged
-            if (merged != remote) changes += changeBetween(key, remote, merged)
-        }
+        fun mergedWith(local: Map<RecordKey, JsonElement>) = mergeRound(base, local, server) { syncedRows[it]?.isAppliedHere ?: true }
 
         val writer = RecordWriter(database, store, now)
-        val prepared = prepareEvents(writer, writes)
-        database.withWriteTransaction {
+        val expected = mergedWith(database.currentRecords())
+        val prepared = prepareEvents(writer, expected.writes)
+        val round = database.withWriteTransaction<MergedRound?> {
+            val round = mergedWith(database.currentRecords())
+            val stillPrepared = preparedFor(writer, round.writes, expected.writes, prepared) ?: return@withWriteTransaction null
+            val writes = round.writes
             val applied = HashMap<RecordKey, Boolean>()
             for ((key, value) in writes.entries.sortedBy { writeOrder(it.key.type, it.value == null) }) {
-                applied[key] = writer.write(key, value, prepared[key])
+                applied[key] = writer.write(key, value, stillPrepared[key])
             }
             for ((key, value) in writes) {
                 if (key.type == VantageRecordTypes.TAG && value != null && applied[key] == true) writer.saveTagParents(key.id, value)
             }
-            for ((id, edit) in editsMadeBeforeUpload) store.queueEditMadeBeforeUpload(id, edit.before, edit.after)
+            for ((id, edit) in round.editsMadeBeforeUpload) store.queueEditMadeBeforeUpload(id, edit.before, edit.after)
             for (key in server.keys + writes.keys) {
                 val remote = if (key in server) server[key] else base[key]
                 if (remote == null) {
@@ -275,10 +265,27 @@ class StoreSync(
                 }
             }
             dao.saveStore(connection.copy(lastSeq = pulled.lastOrNull()?.seq ?: connection.lastSeq, lastSyncedAt = now))
-        }
+            round
+        } ?: return true
 
-        if (changes.isNotEmpty()) client.push(access, changes)
-        return changes.isNotEmpty() || writer.mergedTwins
+        if (round.changes.isNotEmpty()) client.push(access, round.changes)
+        return round.changes.isNotEmpty() || writer.mergedTwins
+    }
+
+    private suspend fun preparedFor(
+        writer: RecordWriter,
+        writes: Map<RecordKey, JsonElement?>,
+        expectedWrites: Map<RecordKey, JsonElement?>,
+        prepared: Map<RecordKey, PreparedEvent>,
+    ): Map<RecordKey, PreparedEvent>? {
+        val current = prepared.toMutableMap()
+        for ((key, value) in writes) {
+            if (key.type != VantageRecordTypes.EVENT || value == null || value == expectedWrites[key]) continue
+            if (writer.needsFetch(key.id, value)) return null
+            val event = writer.prepareEvent(key.id, value)
+            if (event == null) current.remove(key) else current[key] = event
+        }
+        return current
     }
 
     private suspend fun startOver(connection: SyncStoreEntity, info: SmallsyncStoreInfo): SyncStoreEntity {
@@ -342,6 +349,33 @@ internal fun serverValuesAfter(pulled: List<SmallsyncEntry>, base: Map<RecordKey
         }
     }
     return values
+}
+
+private class MergedRound(
+    val writes: Map<RecordKey, JsonElement?>,
+    val changes: List<SmallsyncChange>,
+    val editsMadeBeforeUpload: Map<String, DocumentEdit>,
+)
+
+private fun mergeRound(
+    base: Map<RecordKey, JsonElement>,
+    local: Map<RecordKey, JsonElement>,
+    server: Map<RecordKey, JsonElement?>,
+    isAppliedHere: (RecordKey) -> Boolean,
+): MergedRound {
+    val writes = LinkedHashMap<RecordKey, JsonElement?>()
+    val changes = mutableListOf<SmallsyncChange>()
+    val editsMadeBeforeUpload = mutableMapOf<String, DocumentEdit>()
+    for (key in base.keys + local.keys + server.keys) {
+        val before = base[key]
+        val remote = if (key in server) server[key] else before
+        val current = if (isAppliedHere(key)) local[key] else before
+        val merged = if (key.type == VantageRecordTypes.EVENT) mergedEventRecord(before, current, remote) else mergedRecord(before, current, remote)
+        if (key.type == VantageRecordTypes.EVENT) editMadeBeforeUpload(before, current, merged)?.let { editsMadeBeforeUpload[key.id] = it }
+        if (merged != current || !isAppliedHere(key)) writes[key] = merged
+        if (merged != remote) changes += changeBetween(key, remote, merged)
+    }
+    return MergedRound(writes, changes, editsMadeBeforeUpload)
 }
 
 internal fun mergedRecord(before: JsonElement?, local: JsonElement?, remote: JsonElement?): JsonElement? = when {
