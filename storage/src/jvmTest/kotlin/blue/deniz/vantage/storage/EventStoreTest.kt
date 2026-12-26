@@ -305,6 +305,21 @@ class EventStoreTest {
     }
 
     @Test
+    fun aDueRefreshReportsEachChangeOnceWhoeverAskedForIt() = runTest {
+        pages["https://example.com/picnic.json"] = openEvnt("Picnic", "2026-10-25[Europe/Vilnius]")
+        val id = assertNotNull(store.addFromLink("https://example.com/picnic.json"))
+        val reported = mutableListOf<String>()
+        store.onRemoteChange = { reported += it.id }
+        pages["https://example.com/picnic.json"] = openEvnt("Picnic", "2026-10-26[Europe/Vilnius]")
+        FixedClock.now += 1.days
+
+        store.refreshDueRemoteEvents()
+        store.refreshDueRemoteEvents()
+
+        assertEquals(listOf(id), reported)
+    }
+
+    @Test
     fun filtersByTimeWindowAndOrdersByTheNextStart() = runTest {
         local("Past", "2026-01-05[UTC]")
         local("Weekly", "2026-10-01[UTC]", "2026-10-29[UTC]")

@@ -557,9 +557,12 @@ class EventStore(
         }
     }
 
-    suspend fun refreshDueRemoteEvents(): List<ChangedEvent> {
+    var onRemoteChange: suspend (ChangedEvent) -> Unit = {}
+    private val refreshingDueEvents = Mutex()
+
+    suspend fun refreshDueRemoteEvents(): List<ChangedEvent> = refreshingDueEvents.withLock {
         val now = clock.now()
-        return events.idsOfEventsWithADocumentUri().mapNotNull { id -> refreshIfDue(id, now) }
+        events.idsOfEventsWithADocumentUri().mapNotNull { id -> refreshIfDue(id, now)?.also { onRemoteChange(it) } }
     }
 
     private suspend fun refreshIfDue(id: String, now: Instant): ChangedEvent? {

@@ -2,6 +2,7 @@ package blue.deniz.vantage.app
 
 import blue.deniz.vantage.app.ui.EventFormatting
 import blue.deniz.vantage.app.ui.UNTITLED_EVENT
+import blue.deniz.vantage.app.ui.describe
 import blue.deniz.vantage.app.ui.translatedName
 import blue.deniz.vantage.app.ui.venueLine
 import blue.deniz.vantage.core.CalendarMarker
@@ -15,10 +16,12 @@ import blue.deniz.vantage.core.ongoingOccurrenceAt
 import blue.deniz.vantage.core.ongoingRange
 import blue.deniz.vantage.core.startRemindersAfter
 import blue.deniz.vantage.core.startRemindersDue
+import blue.deniz.vantage.storage.ChangedEvent
 import blue.deniz.vantage.storage.EventListQuery
 import blue.deniz.vantage.storage.EventStore
 import directory.evnt.Occurrence
 import directory.evnt.PartialDate
+import directory.evnt.translate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,7 +53,11 @@ data class OngoingEventNotification(
     val timesOutAt: Instant,
 )
 
+data class EventChangeNotification(val eventId: String, val title: String, val lines: List<String>)
+
 interface EventNotifier {
+    fun showEventChange(notification: EventChangeNotification)
+
     fun showStartReminder(notification: StartReminderNotification)
 
     fun replaceOngoingEvents(notifications: List<OngoingEventNotification>)
@@ -67,6 +74,14 @@ class EventNotifications(
 ) {
     private val updating = Mutex()
     private val endedOngoingEvents = EndedOngoingEvents({ storage.read(ENDED_ONGOING_EVENTS_KEY) }, { storage.write(ENDED_ONGOING_EVENTS_KEY, it) })
+
+    fun showChange(change: ChangedEvent) {
+        if (!settings.notifiesAboutChanges) return
+        val languages = settings.preferredLanguages
+        val formatting = EventFormatting(settings.timeZone, clock.now().toLocalDateTime(settings.timeZone).date)
+        val lines = change.differences.map { formatting.describe(it, languages) }
+        notifier.showEventChange(EventChangeNotification(change.id, change.data.name.translate(languages), lines))
+    }
 
     suspend fun update() = updating.withLock { refresh() }
 

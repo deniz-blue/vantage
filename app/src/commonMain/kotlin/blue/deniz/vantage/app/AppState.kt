@@ -145,6 +145,7 @@ class AppState(
 
     init {
         store.testEventsShown = settings.testEventsShown
+        eventNotifications?.let { notifications -> store.onRemoteChange = { notifications.showChange(it) } }
         syncDueCalendars()
         backgroundChecks?.let { checks ->
             appScope.launch {

@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+private const val EVENT_CHANGES_CHANNEL = "event-changes"
+private const val EVENT_CHANGE_NOTIFICATION_ID = 0
 private const val START_REMINDERS_CHANNEL = "start-reminders"
 private const val ONGOING_EVENTS_CHANNEL = "ongoing-events"
 private const val START_REMINDER_NOTIFICATION_ID = 1
@@ -27,6 +29,17 @@ private const val ONGOING_EVENT_KEY_EXTRA = "blue.deniz.vantage.ONGOING_EVENT_KE
 class AndroidEventNotifier(private val context: Context) : EventNotifier {
     private val notifications get() = context.getSystemService(NotificationManager::class.java)
     private val alarms get() = context.getSystemService(AlarmManager::class.java)
+
+    override fun showEventChange(notification: EventChangeNotification) {
+        notifications.createNotificationChannel(NotificationChannel(EVENT_CHANGES_CHANNEL, "Event Changes", NotificationManager.IMPORTANCE_DEFAULT))
+        val shown = builder(EVENT_CHANGES_CHANNEL, notification.eventId, StartReminderTarget.Event(notification.eventId))
+            .setContentTitle(notification.title)
+            .setContentText(notification.lines.first())
+            .setStyle(Notification.BigTextStyle().bigText(notification.lines.joinToString("\n")))
+            .setAutoCancel(true)
+            .build()
+        notifications.notify(notification.eventId, EVENT_CHANGE_NOTIFICATION_ID, shown)
+    }
 
     override fun showStartReminder(notification: StartReminderNotification) {
         notifications.createNotificationChannel(NotificationChannel(START_REMINDERS_CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH))
