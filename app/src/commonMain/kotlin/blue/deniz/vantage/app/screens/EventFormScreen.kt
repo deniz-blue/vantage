@@ -63,7 +63,7 @@ fun CreateEventScreen(state: AppState, sharedText: String?, day: LocalDate?, dra
             NewEventDestination.Device -> state.store.addLocal(event)
             NewEventDestination.Folio -> state.store.addToFolio(event)
         }
-        state.navigator.replace(Route.EventDetails(id))
+        Route.EventDetails(id)
     }
 }
 
@@ -97,7 +97,8 @@ fun EditFromLinkScreen(state: AppState, request: EventsLink.EditRequest) {
             subtitle = subtitle,
             onCancel = cancel,
         ) { edited ->
-            reply(EventsLink.EditReply.Saved(request, edited.toJson().toString()))
+            sendReply(EventsLink.EditReply.Saved(request, edited.toJson().toString()))
+            null
         }
         else -> {
             SystemBackHandler(enabled = true, onBack = cancel)
@@ -159,7 +160,7 @@ fun EditEventScreen(state: AppState, id: String, draft: OpenEvnt?) {
         onDiscard = { discarded -> state.offerUndo("Changes Discarded") { state.navigator.openDraft(Route.EditEvent(id, discarded)) } },
     ) { edited ->
         state.store.saveEdited(id, edited)
-        state.navigator.goBack()
+        null
     }
 }
 

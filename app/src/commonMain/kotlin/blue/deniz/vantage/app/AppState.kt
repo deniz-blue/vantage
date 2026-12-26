@@ -136,6 +136,7 @@ class AppState(
         calendars.syncAll()
     }
     private val appScope = MainScope()
+    val formSaves = FormSaves(appScope, navigator)
     var phoneCalendarCopyFailure by mutableStateOf<String?>(null)
         private set
     private var phoneCalendarCopying: Job? = null

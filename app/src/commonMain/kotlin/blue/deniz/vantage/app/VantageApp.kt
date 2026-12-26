@@ -224,6 +224,7 @@ fun VantageApp(state: AppState) {
                                         CompositionLocalProvider(
                                             LocalScreenValues provides screenValues.valuesFor(entry.screenStateKey),
                                             LocalStackDepth provides entry.depth,
+                                            LocalOpeningId provides entry.screen.openingId,
                                             LocalScreenOpacity provides remember(opacity) { { opacity.value } },
                                             LocalScreenTransition provides screenTransition,
                                         ) {

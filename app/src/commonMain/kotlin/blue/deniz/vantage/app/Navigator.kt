@@ -86,6 +86,15 @@ class Navigator(start: Route.Tab = Route.Home) {
         return true
     }
 
+    fun holds(openingId: Long) = backStack.any { it.openingId == openingId }
+
+    fun leave(openingId: Long, next: Route?) {
+        val depth = backStack.indexOfFirst { it.openingId == openingId }
+        if (depth < 0) return
+        clearActions -= depth
+        if (next == null) backStack.removeAt(depth) else backStack[depth] = opening(next)
+    }
+
     fun setClearAction(depth: Int, action: () -> Unit) {
         clearActions[depth] = action
     }

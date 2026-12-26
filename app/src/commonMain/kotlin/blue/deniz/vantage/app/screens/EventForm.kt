@@ -40,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -50,7 +49,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import blue.deniz.vantage.app.AppState
+import blue.deniz.vantage.app.LocalOpeningId
 import blue.deniz.vantage.app.LocalStackDepth
+import blue.deniz.vantage.app.Route
 import blue.deniz.vantage.app.OccurrenceSaver
 import blue.deniz.vantage.app.OpenEvntSaver
 import blue.deniz.vantage.ui.SystemBackHandler
@@ -72,7 +73,6 @@ import directory.evnt.OpenEvnt
 import directory.evnt.PartialDate
 import directory.evnt.Venue
 import directory.evnt.withEditedText
-import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.plus
 import blue.deniz.vantage.ui.ContentMaxWidth
@@ -106,9 +106,9 @@ internal fun EventForm(
     subtitle: String? = null,
     onCancel: (() -> Unit)? = null,
     destinationRow: (@Composable () -> Unit)? = null,
-    save: suspend (OpenEvnt) -> Unit,
+    save: suspend (OpenEvnt) -> Route?,
 ) {
-    val scope = rememberCoroutineScope()
+    val openingId = LocalOpeningId.current
     val preferredLanguages = state.preferredLanguages
     val formatting = state.formatting
     var event by rememberSaveable(initial, stateSaver = OpenEvntSaver) { mutableStateOf(initial) }
@@ -116,8 +116,8 @@ internal fun EventForm(
     var showsNameProblem by remember { mutableStateOf(false) }
     val nameFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (event.hasNoName()) nameFocus.requestFocus() }
-    var saveError by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
+    val saveError = state.formSaves.problemOf(openingId)
+    val saving = state.formSaves.isSaving(openingId)
     var editingDate by rememberSaveable { mutableStateOf<Int?>(null) }
     var newDate by rememberSaveable(stateSaver = OccurrenceSaver) { mutableStateOf<Occurrence?>(null) }
     var editingLink by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -158,7 +158,7 @@ internal fun EventForm(
     val offeredLink = (linkInName ?: sharedLink).takeIf { offersImport && it !in dismissedLinks }
 
     fun discardIfChanged() {
-        if (event.cleaned() != unchanged.cleaned()) onDiscard(event)
+        if (!state.formSaves.isSaving(openingId) && event.cleaned() != unchanged.cleaned()) onDiscard(event)
     }
 
     fun close() {
@@ -175,7 +175,7 @@ internal fun EventForm(
     }
 
     fun submit() {
-        if (saving) return
+        if (state.formSaves.isSaving(openingId)) return
         val cleaned = event.cleaned()
         val nameMissing = cleaned.hasNoName()
         val found = OpenEvnt.issuesOf(cleaned.toJson())
@@ -185,17 +185,9 @@ internal fun EventForm(
             if (nameMissing) nameFocus.requestFocus()
             return
         }
-        saving = true
-        saveError = null
-        scope.launch {
-            try {
-                save(cleaned)
-            } catch (error: Exception) {
-                saveError = error.message ?: "Couldn't save the event"
-            } finally {
-                saving = false
-            }
-        }
+        val draft = event
+        val changed = cleaned != unchanged.cleaned()
+        state.formSaves.save(openingId, onLostDraft = { if (changed) onDiscard(draft) }) { save(cleaned) }
     }
 
     Box(Modifier.fillMaxSize()) {

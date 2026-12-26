@@ -22,6 +22,8 @@ val LocalScreenValues = staticCompositionLocalOf<MutableMap<String, Any?>> { mut
 
 val LocalStackDepth = staticCompositionLocalOf { 0 }
 
+val LocalOpeningId = staticCompositionLocalOf { 0L }
+
 @Suppress("UNCHECKED_CAST")
 @Composable
 fun <T> rememberAcrossNavigation(key: String, create: () -> T): T {
