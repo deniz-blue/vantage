@@ -45,6 +45,7 @@ import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -812,6 +813,25 @@ class StoreSyncTest {
         uploadOnLaptopThenSync(id, phoneCanReachFolio = false)
 
         assertEquals("Birthday", onFolio().name["en"])
+    }
+
+    @Test
+    fun anUploadedEventThatCannotBeReadKeepsThisDevicesCopyUntilItCan() = runTest {
+        val id = sharedParty()
+        laptop.store.saveEdited(id, party(time = "18:00"))
+        laptop.store.uploadToFolio(id)
+        laptop.sync.sync()
+        server.folioIsUnreachable = true
+
+        phone.sync.sync()
+
+        assertEquals(party().occurrences, phone.store.find(id)?.data?.occurrences)
+        assertIs<EventSource.Folio>(phone.store.find(id)?.source)
+
+        server.folioIsUnreachable = false
+        phone.store.refresh(id)
+
+        assertEquals(party(time = "18:00").occurrences, phone.store.find(id)?.data?.occurrences)
     }
 
     @Test

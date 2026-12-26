@@ -265,6 +265,29 @@ class EventStoreTest {
     }
 
     @Test
+    fun aRefreshThatDownloadsSomethingUnreadableKeepsWhatWasStored() = runTest {
+        pages["https://example.com/picnic.json"] = openEvnt("Picnic", "2026-11-10[Europe/Vilnius]")
+        val id = assertNotNull(store.addFromLink("https://example.com/picnic.json"))
+        val before = assertNotNull(store.find(id))
+        pages["https://example.com/picnic.json"] = "<html>Back soon</html>"
+
+        store.refresh(id)
+
+        val kept = assertNotNull(store.find(id))
+        assertEquals(before.data, kept.data)
+        assertEquals(before.raw, kept.raw)
+        assertNotNull(kept.parseError)
+        assertEquals(listOf("Picnic"), names(EventListQuery(from = FixedClock.now, until = FixedClock.now + 30.days)))
+
+        pages["https://example.com/picnic.json"] = openEvnt("Moved Picnic", "2026-11-11[Europe/Vilnius]")
+        store.refresh(id)
+
+        val fixed = assertNotNull(store.find(id))
+        assertEquals("Moved Picnic", fixed.data?.name?.get("en"))
+        assertNull(fixed.parseError)
+    }
+
+    @Test
     fun filtersByTimeWindowAndOrdersByTheNextStart() = runTest {
         local("Past", "2026-01-05[UTC]")
         local("Weekly", "2026-10-01[UTC]", "2026-10-29[UTC]")

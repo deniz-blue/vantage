@@ -179,6 +179,12 @@ internal class RecordWriter(private val database: VantageDatabase, private val s
         else -> false
     }
 
+    private fun ResolvedEvent.orContentOf(existing: StoredEvent?): ResolvedEvent {
+        val cache = existing?.cache
+        if (data != null || cache?.data == null) return this
+        return copy(format = existing.event.format, raw = cache.raw, data = cache.data, updatedAt = cache.fetchedAt)
+    }
+
     private suspend fun saveEvent(id: String, prepared: PreparedEvent): Boolean {
         val record = prepared.record
         val resolved = prepared.resolved
@@ -189,11 +195,12 @@ internal class RecordWriter(private val database: VantageDatabase, private val s
             return true
         }
         resolved ?: return false
+        val saved = resolved.orContentOf(existing)
         val placement = store.place(
-            EventEntity(id, record.source, resolved.format, record.createdAt),
-            store.cacheOf(id, resolved),
-            store.timeRangesOf(id, resolved),
-            documentId = resolved.data?.id,
+            EventEntity(id, record.source, saved.format, record.createdAt),
+            store.cacheOf(id, saved),
+            store.timeRangesOf(id, saved),
+            documentId = saved.data?.id,
         )
         mergedTwins = mergedTwins || placement.mergedTwins
         return true

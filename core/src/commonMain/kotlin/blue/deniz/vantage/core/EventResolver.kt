@@ -23,7 +23,11 @@ class EventResolver(
 ) {
     suspend fun resolve(event: ResolvedEvent): ResolvedEvent = parseIfMissing(if (event.raw == null) fetch(event) else event)
 
-    suspend fun refresh(event: ResolvedEvent): ResolvedEvent = parseIfMissing(fetch(event))
+    suspend fun refresh(event: ResolvedEvent): ResolvedEvent {
+        val refreshed = parseIfMissing(fetch(event))
+        if (refreshed.data != null || event.data == null) return refreshed
+        return event.copy(fetchError = null, parseError = refreshed.parseError, fetchAttemptedAt = refreshed.fetchAttemptedAt, fetchNotBefore = null)
+    }
 
     suspend fun fetch(event: ResolvedEvent): ResolvedEvent {
         val source = event.source as? EventSource.Remote ?: return event
@@ -38,7 +42,10 @@ class EventResolver(
         } catch (failed: Exception) {
             return event.copy(fetchError = EventError(EventError.Kind.Fetch, failed.describe()), fetchAttemptedAt = now, fetchNotBefore = null)
         }
-        if (fetched == null) return event.copy(fetchError = null, updatedAt = now, fetchAttemptedAt = now, fetchNotBefore = null)
+        if (fetched == null) {
+            val parseError = event.parseError.takeIf { event.data == null }
+            return event.copy(fetchError = null, parseError = parseError, updatedAt = now, fetchAttemptedAt = now, fetchNotBefore = null)
+        }
         val format = if (event.format == EventFormat.Unknown) inferEventFormat(fetched.raw) else event.format
         return event.copy(
             raw = storedRawOf(fetched.raw, format),
