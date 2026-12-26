@@ -66,6 +66,17 @@ class RefreshScheduleTest {
     }
 
     @Test
+    fun anEventWithoutDataOrWithoutDatesIsDueOnceADay() {
+        val unread = ResolvedEvent(fetchAttemptedAt = now - 23.hours)
+        val undated = fetched(23.hours, startingIn(1.hours).copy(occurrences = null))
+
+        for (event in listOf(unread, undated)) {
+            assertFalse(event.isDueForRefresh(now))
+            assertTrue(event.isDueForRefresh(now + 1.hours))
+        }
+    }
+
+    @Test
     fun aFailedFetchWaitsLikeASuccessfulOne() {
         val failedAnHourAgo = fetched(3.days, startingIn(60.days)).copy(fetchAttemptedAt = now - 1.hours)
         assertFalse(failedAnHourAgo.isDueForRefresh(now))

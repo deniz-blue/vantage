@@ -85,8 +85,8 @@ abstract class EventDao {
         insertTimeRanges(ranges)
     }
 
-    @Query("SELECT DISTINCT eventId FROM event_time_ranges WHERE endsAt > :instant")
-    abstract suspend fun idsOfEventsEndingAfter(instant: Instant): List<String>
+    @Query("SELECT id FROM events WHERE documentUri IS NOT NULL")
+    abstract suspend fun idsOfEventsWithADocumentUri(): List<String>
 
     @Query("SELECT * FROM event_cache WHERE eventId = :eventId")
     abstract suspend fun findCache(eventId: String): EventCacheEntity?

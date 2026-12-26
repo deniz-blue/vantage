@@ -2,7 +2,6 @@ package blue.deniz.vantage.storage
 
 import blue.deniz.vantage.core.EventDifference
 import blue.deniz.vantage.core.differencesFrom
-import blue.deniz.vantage.core.REFRESHES_CONTINUE_AFTER_END
 import blue.deniz.vantage.core.isDueForRefresh
 import blue.deniz.vantage.core.CalendarEntry
 import blue.deniz.vantage.core.CalendarMark
@@ -560,14 +559,14 @@ class EventStore(
 
     suspend fun refreshDueRemoteEvents(): List<ChangedEvent> {
         val now = clock.now()
-        return events.idsOfEventsEndingAfter(now - REFRESHES_CONTINUE_AFTER_END).mapNotNull { id -> refreshIfDue(id, now) }
+        return events.idsOfEventsWithADocumentUri().mapNotNull { id -> refreshIfDue(id, now) }
     }
 
     private suspend fun refreshIfDue(id: String, now: Instant): ChangedEvent? {
         val stored = events.findEvent(id)?.takeIf { it.event.source is EventSource.Remote } ?: return null
         if (!stored.toResolvedEvent().isDueForRefresh(now)) return null
-        val before = stored.cache?.data ?: return null
         val refreshed = refresh(id)?.takeIf { it.fetchError == null } ?: return null
+        val before = stored.cache?.data ?: return null
         val after = refreshed.data ?: return null
         return after.differencesFrom(before).takeIf { it.isNotEmpty() }?.let { ChangedEvent(id, after, it) }
     }

@@ -288,6 +288,23 @@ class EventStoreTest {
     }
 
     @Test
+    fun aLinkWithoutDataOrDatesIsFetchedAgainADayLater() = runTest {
+        pages["https://example.com/broken.json"] = "<html>Back soon</html>"
+        pages["https://example.com/someday.json"] = openEvnt("Someday")
+        val broken = assertNotNull(store.addFromLink("https://example.com/broken.json"))
+        val undated = assertNotNull(store.addFromLink("https://example.com/someday.json"))
+
+        pages["https://example.com/broken.json"] = openEvnt("Mended", "2026-11-10[Europe/Vilnius]")
+        pages["https://example.com/someday.json"] = openEvnt("Someday", "2026-11-12[Europe/Vilnius]")
+        FixedClock.now += 1.days
+        val changed = store.refreshDueRemoteEvents()
+
+        assertEquals("Mended", store.find(broken)?.data?.name?.get("en"))
+        assertEquals(1, store.find(undated)?.data?.occurrences?.size)
+        assertEquals(listOf(undated), changed.map { it.id })
+    }
+
+    @Test
     fun filtersByTimeWindowAndOrdersByTheNextStart() = runTest {
         local("Past", "2026-01-05[UTC]")
         local("Weekly", "2026-10-01[UTC]", "2026-10-29[UTC]")

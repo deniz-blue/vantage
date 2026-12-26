@@ -31,10 +31,14 @@ fun OpenEvnt.timeSinceLastEnd(now: Instant): Duration? =
 
 fun ResolvedEvent.isDueForRefresh(now: Instant): Boolean {
     val lastAttempt = fetchAttemptedAt ?: updatedAt ?: return true
-    val event = data ?: return false
-    val interval = event.timeUntilNextStart(now)?.let(::refreshIntervalBefore)
-        ?: event.timeSinceLastEnd(now)?.takeIf { it < REFRESHES_CONTINUE_AFTER_END }?.let(::refreshIntervalAfter)
-        ?: return false
+    val timeUntilStart = data?.timeUntilNextStart(now)
+    val timeSinceEnd = data?.timeSinceLastEnd(now)
+    val interval = when {
+        timeUntilStart != null -> refreshIntervalBefore(timeUntilStart)
+        timeSinceEnd == null -> LONGEST_REFRESH_INTERVAL
+        timeSinceEnd < REFRESHES_CONTINUE_AFTER_END -> refreshIntervalAfter(timeSinceEnd)
+        else -> return false
+    }
     val serverAskedWait = fetchNotBefore?.let { it - lastAttempt }?.coerceAtMost(LONGEST_REFRESH_INTERVAL) ?: Duration.ZERO
     return now - lastAttempt >= maxOf(interval, serverAskedWait)
 }
