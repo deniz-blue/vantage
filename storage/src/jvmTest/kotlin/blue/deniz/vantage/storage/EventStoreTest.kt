@@ -261,8 +261,6 @@ class EventStoreTest {
         val stored = assertNotNull(store.find(id))
         assertEquals(before?.data, stored.data)
         assertEquals(EventError.Kind.Fetch, stored.fetchError?.kind)
-        assertEquals(listOf("Picnic"), names(EventListQuery(hasError = true)))
-        assertEquals(emptyList(), names(EventListQuery(hasError = false)))
     }
 
     @Test

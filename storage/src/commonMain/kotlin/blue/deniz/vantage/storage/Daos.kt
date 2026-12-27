@@ -111,13 +111,6 @@ abstract class EventDao {
     }
 
     @Transaction
-    open suspend fun insertStoredEvent(stored: StoredEvent, ranges: List<EventTimeRangeEntity>) {
-        insertEvent(stored.event)
-        stored.cache?.let { upsertCache(it) }
-        insertTimeRanges(ranges)
-    }
-
-    @Transaction
     open suspend fun insertEventWithCache(event: EventEntity, cache: EventCacheEntity, ranges: List<EventTimeRangeEntity>) {
         insertEvent(event)
         saveCache(cache, ranges)

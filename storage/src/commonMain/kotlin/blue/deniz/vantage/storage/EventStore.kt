@@ -231,9 +231,6 @@ class EventStore(
         return copy(editToken = storedEditTokenOf(source))
     }
 
-    suspend fun addFromLink(text: String): String? =
-        ResolvedEvent.fromLink(text)?.let { add(resolver.resolve(it)) }
-
     suspend fun previewLink(link: String): LinkPreview {
         val recognized = ResolvedEvent.fromLink(link) ?: return LinkPreview.NotAnEvent("Not a link Vantage can read")
         storedPreviewOf(recognized)?.let { return it }

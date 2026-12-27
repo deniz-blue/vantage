@@ -10,7 +10,6 @@ import kotlin.time.Instant
 data class EventListQuery(
     val ids: Set<String>? = null,
     val search: String? = null,
-    val hasError: Boolean? = null,
     val sourceTypes: Set<EventSourceType> = emptySet(),
     val excludedSourceTypes: Set<EventSourceType> = emptySet(),
     val onlyTestEvents: Boolean = false,
@@ -56,11 +55,6 @@ internal fun EventListQuery.toRawQuery(includesTestEvents: Boolean = false): Roo
             " OR EXISTS (SELECT 1 FROM json_each(c.data, '$.venue.name') WHERE value GLOB ?)" +
             " OR json_extract(c.data, '$.venue.address') GLOB ?)"
         repeat(3) { arguments += pattern }
-    }
-    when (hasError) {
-        true -> conditions += "(c.fetchError IS NOT NULL OR c.parseError IS NOT NULL)"
-        false -> conditions += "(c.fetchError IS NULL AND c.parseError IS NULL)"
-        null -> {}
     }
     if (sourceTypes.isNotEmpty()) {
         conditions += "json_extract(e.source, '$.type') IN (${placeholders(sourceTypes.size)})"
