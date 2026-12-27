@@ -23,6 +23,8 @@ private const val START_REMINDERS_CHANNEL = "start-reminders"
 private const val ONGOING_EVENTS_CHANNEL = "ongoing-events"
 private const val START_REMINDER_NOTIFICATION_ID = 1
 private const val ONGOING_EVENT_NOTIFICATION_ID = 2
+private const val WAKING_UPDATE_REQUEST = 0
+private const val AWAKE_UPDATE_REQUEST = 1
 private const val ONGOING_EVENT_TITLE = "Ongoing Event"
 private const val ONGOING_EVENT_KEY_EXTRA = "blue.deniz.vantage.ONGOING_EVENT_KEY"
 
@@ -60,10 +62,15 @@ class AndroidEventNotifier(private val context: Context) : EventNotifier {
         }
     }
 
-    override fun updateAgainAt(at: Instant?) {
+    override fun scheduleUpdates(updates: NotificationUpdates) {
+        setUpdateAlarm(WAKING_UPDATE_REQUEST, updates.wakingThePhoneAt, AlarmManager.RTC_WAKEUP)
+        setUpdateAlarm(AWAKE_UPDATE_REQUEST, updates.whileAwakeAt, AlarmManager.RTC)
+    }
+
+    private fun setUpdateAlarm(request: Int, at: Instant?, type: Int) {
         val update = PendingIntent.getBroadcast(
             context,
-            0,
+            request,
             Intent(context, EventNotificationsReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -73,9 +80,9 @@ class AndroidEventNotifier(private val context: Context) : EventNotifier {
         }
         val millis = at.toEpochMilliseconds()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, update)
+            alarms.setExactAndAllowWhileIdle(type, millis, update)
         } else {
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, update)
+            alarms.setAndAllowWhileIdle(type, millis, update)
         }
     }
 

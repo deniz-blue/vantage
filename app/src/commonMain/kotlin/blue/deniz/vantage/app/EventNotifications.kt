@@ -55,6 +55,13 @@ data class OngoingEventNotification(
 
 data class EventChangeNotification(val eventId: String, val title: String, val lines: List<String>)
 
+data class NotificationUpdates(val wakingThePhoneAt: Instant?, val whileAwakeAt: Instant?)
+
+internal fun notificationUpdates(now: Instant, nextReminder: Instant?, nextOngoingChange: Instant?, showsProgress: Boolean): NotificationUpdates {
+    val nextProgressRefresh = if (showsProgress) now + ONGOING_PROGRESS_REFRESH_INTERVAL else null
+    return NotificationUpdates(wakingThePhoneAt = listOfNotNull(nextReminder, nextOngoingChange).minOrNull(), whileAwakeAt = nextProgressRefresh)
+}
+
 interface EventNotifier {
     fun showEventChange(notification: EventChangeNotification)
 
@@ -62,7 +69,7 @@ interface EventNotifier {
 
     fun replaceOngoingEvents(notifications: List<OngoingEventNotification>)
 
-    fun updateAgainAt(at: Instant?)
+    fun scheduleUpdates(updates: NotificationUpdates)
 }
 
 class EventNotifications(
@@ -124,8 +131,7 @@ class EventNotifications(
         val nextMarkerReminder = markers.mapNotNull { it.startRemindersAfter(now, reminders).firstOrNull()?.remindAt }
         val nextReminder = (nextEventReminder + nextMarkerReminder).minOrNull()
         val nextOngoingChange = if (showsOngoing) events.mapNotNull { it.data?.nextOngoingChangeAfter(now, timeOfDayForDayOnlyStarts) }.minOrNull() else null
-        val nextProgressRefresh = if (ongoing.any { it.endsAt != null }) now + ONGOING_PROGRESS_REFRESH_INTERVAL else null
-        notifier.updateAgainAt(listOfNotNull(nextReminder, nextOngoingChange, nextProgressRefresh).minOrNull())
+        notifier.scheduleUpdates(notificationUpdates(now, nextReminder, nextOngoingChange, showsProgress = ongoing.any { it.endsAt != null }))
     }
 }
 
