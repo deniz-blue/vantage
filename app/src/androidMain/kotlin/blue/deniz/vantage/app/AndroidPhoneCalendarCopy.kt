@@ -16,12 +16,16 @@ import kotlinx.coroutines.withContext
 private const val ACCOUNT_NAME = "Vantage"
 private const val CALENDAR_DISPLAY_NAME = "Vantage"
 private const val CALENDAR_COLOR = 0xFFA97DFF.toInt()
+private const val TRANSACTION_BYTE_LIMIT = 400_000
+private const val DELETION_BYTES = 500
 
 const val OWN_CALENDAR_SELECTION = "${Calendars.ACCOUNT_TYPE} IS ? AND ${Calendars.ACCOUNT_NAME} IS ? AND ${Calendars.NAME} IS ?"
 
 fun ownCalendarSelectionArgs(context: Context) = arrayOf(CalendarContract.ACCOUNT_TYPE_LOCAL, ACCOUNT_NAME, context.packageName)
 
 private class CopiedRow(val id: Long, val hash: String?, val deleted: Boolean)
+
+private class SizedOperation(val operation: ContentProviderOperation, val bytes: Int)
 
 class AndroidPhoneCalendarCopy(private val context: Context) : PhoneCalendarCopy {
     private val resolver get() = context.contentResolver
@@ -33,21 +37,24 @@ class AndroidPhoneCalendarCopy(private val context: Context) : PhoneCalendarCopy
         val calendarId = findCalendarId() ?: createCalendar()
         val copied = copiedRows(calendarId)
         val keys = entries.mapTo(HashSet()) { it.key }
-        val operations = ArrayList<ContentProviderOperation>()
+        val operations = mutableListOf<SizedOperation>()
         for ((key, row) in copied) {
-            if (row.deleted || key !in keys) operations += ContentProviderOperation.newDelete(asSyncAdapter(eventUriOf(row.id))).build()
+            if (row.deleted || key !in keys) operations += SizedOperation(ContentProviderOperation.newDelete(asSyncAdapter(eventUriOf(row.id))).build(), DELETION_BYTES)
         }
         for (entry in entries) {
             val row = copied[entry.key]?.takeUnless { it.deleted }
             val hash = entry.hashCode().toString()
             val values = entry.toValues(calendarId, hash)
-            when {
-                row == null -> operations += ContentProviderOperation.newInsert(asSyncAdapter(Events.CONTENT_URI)).withValues(values).build()
-                row.hash != hash -> operations += ContentProviderOperation.newUpdate(asSyncAdapter(eventUriOf(row.id))).withValues(values).build()
+            val operation = when {
+                row == null -> ContentProviderOperation.newInsert(asSyncAdapter(Events.CONTENT_URI))
+                row.hash != hash -> ContentProviderOperation.newUpdate(asSyncAdapter(eventUriOf(row.id)))
+                else -> continue
             }
+            operations += SizedOperation(operation.withValues(values).build(), entry.transactionBytes)
         }
-        if (operations.isNotEmpty()) resolver.applyBatch(CalendarContract.AUTHORITY, operations)
-        Unit
+        for (batch in operations.chunkedBySize(TRANSACTION_BYTE_LIMIT) { it.bytes }) {
+            resolver.applyBatch(CalendarContract.AUTHORITY, batch.mapTo(ArrayList()) { it.operation })
+        }
     }
 
     override suspend fun delete() = withContext(Dispatchers.IO) {

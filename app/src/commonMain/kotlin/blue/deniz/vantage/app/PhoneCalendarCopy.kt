@@ -30,6 +30,27 @@ data class PhoneCalendarEntry(
     val cancelled: Boolean,
 )
 
+private const val EMPTY_ENTRY_BYTES = 1_000
+private const val BYTES_PER_CHARACTER = 2
+
+internal val PhoneCalendarEntry.transactionBytes: Int
+    get() = EMPTY_ENTRY_BYTES + BYTES_PER_CHARACTER * listOfNotNull(key, title, timeZoneId, location, description).sumOf { it.length }
+
+internal fun <Item> List<Item>.chunkedBySize(limit: Int, sizeOf: (Item) -> Int): List<List<Item>> {
+    val chunks = mutableListOf<MutableList<Item>>()
+    var size = 0
+    for (item in this) {
+        val itemSize = sizeOf(item)
+        if (chunks.isEmpty() || size + itemSize > limit) {
+            chunks += mutableListOf<Item>()
+            size = 0
+        }
+        chunks.last() += item
+        size += itemSize
+    }
+    return chunks
+}
+
 interface PhoneCalendarCopy {
     fun hasPermission(): Boolean
 
