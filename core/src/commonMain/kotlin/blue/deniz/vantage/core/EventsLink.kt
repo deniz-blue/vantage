@@ -95,7 +95,7 @@ object EventsLink {
     fun intentFor(source: EventSource): Intent? = when (source) {
         is EventSource.At -> Intent(at = source.location)
         is EventSource.Http, is EventSource.Folio, is EventSource.MediaWiki, is EventSource.OpenMeet -> Intent(url = source.location)
-        is EventSource.Calendar -> source.documentUri?.let { Intent(url = it) }
+        is EventSource.Calendar -> source.documentUri?.let { if (isHttpUrl(it)) Intent(url = it) else Intent(at = it) }
         is EventSource.WebDav, is EventSource.Local, EventSource.Unknown -> null
     }
 

@@ -317,6 +317,7 @@ class EventStore(
 
     suspend fun syncFollowedStore(follow: SubscribedCalendar.Store, followed: List<FollowedEvent>, unreadUids: Set<String>) {
         database.withWriteTransaction {
+            placeUnderTheirAddresses(follow)
             val stored = storedEventsOf(follow)
             val hidden = hiddenUidsOf(follow)
             val now = clock.now()
@@ -345,6 +346,14 @@ class EventStore(
             val listed = followed.mapTo(HashSet()) { it.uid } + unreadUids
             removed += stored.filterKeys { it !in listed }.values.map { it.event.id }
             events.applyEventChanges(EventChanges(added, changed, removed))
+        }
+    }
+
+    private suspend fun placeUnderTheirAddresses(follow: SubscribedCalendar.Store) {
+        for (stored in storedEventsOf(follow).values) {
+            val address = stored.event.source.documentUri
+            if (stored.event.documentUri == address) continue
+            place(stored.event.copy(documentUri = address), stored.cache, events.timeRangesOf(stored.event.id), stored.cache?.data?.id)
         }
     }
 

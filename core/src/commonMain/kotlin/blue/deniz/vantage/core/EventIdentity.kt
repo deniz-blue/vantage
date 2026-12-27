@@ -18,7 +18,7 @@ data class EventIdentity(val documentUri: String?, val claimedId: String?) {
 val EventSource.documentUri: String?
     get() = when (this) {
         is EventSource.Remote -> location
-        is EventSource.Calendar -> uid.takeIf { calendar is SubscribedCalendar.Store && isHttpUrl(it) }
+        is EventSource.Calendar -> uid.takeIf { calendar is SubscribedCalendar.Store && (isHttpUrl(it) || AtUri.parseOrNull(it) != null) }
         is EventSource.Local, EventSource.Unknown -> null
     }
 

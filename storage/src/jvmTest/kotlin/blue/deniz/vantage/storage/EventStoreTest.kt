@@ -1,6 +1,7 @@
 package blue.deniz.vantage.storage
 
 import androidx.room3.Room
+import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import blue.deniz.vantage.core.CalendarEntry
 import blue.deniz.vantage.core.CalendarMarker
@@ -684,6 +685,42 @@ class EventStoreTest {
         store.syncFollowedStore(follow, listOf(followed), emptySet())
         assertEquals(0, store.countEventsOf(follow))
         assertEquals(listOf("Picnic"), names(EventListQuery()))
+    }
+
+    @Test
+    fun aFollowedAtEventAndTheSameEventAddedByItsAddressAreOne() = runTest {
+        val follow = SubscribedCalendar.Store("https://protocal.test/calendars/abc/")
+        val address = "at://did:plc:abc/directory.evnt.event/picnic"
+        val link = assertNotNull(ResolvedEvent.fromLink(address)).copy(raw = documentWithId("urn:example:picnic", "Picnic"))
+        val event = EventResolver(EventFetcher(client)).parse(link)
+        store.syncFollowedStore(follow, listOf(FollowedEvent(address, event)), emptySet())
+
+        val own = store.add(event)
+
+        assertEquals(0, store.countEventsOf(follow))
+        assertEquals(own, store.findStoredCopyId(event))
+        store.syncFollowedStore(follow, listOf(FollowedEvent(address, event)), emptySet())
+        assertEquals(listOf("Picnic"), names(EventListQuery()))
+    }
+
+    @Test
+    fun anAtEventFollowedBeforeItsAddressWasKeptJoinsItsTwinOnTheNextSync() = runTest {
+        val follow = SubscribedCalendar.Store("https://protocal.test/calendars/abc/")
+        val address = "at://did:plc:abc/directory.evnt.event/picnic"
+        val link = assertNotNull(ResolvedEvent.fromLink(address)).copy(raw = documentWithId("urn:example:picnic", "Picnic"))
+        val event = EventResolver(EventFetcher(client)).parse(link)
+        val followed = listOf(FollowedEvent(address, event))
+        store.syncFollowedStore(follow, followed, emptySet())
+        val copy = assertNotNull(store.findStoredCopyId(ResolvedEvent(source = EventSource.Calendar(follow, address))))
+        database.useWriterConnection { connection -> connection.usePrepared("UPDATE events SET documentUri = NULL") { it.step() } }
+        val own = store.add(event)
+        store.tagEvent(copy, store.addTag("Followed"))
+        assertEquals(listOf("Picnic", "Picnic"), names(EventListQuery()))
+
+        store.syncFollowedStore(follow, followed, emptySet())
+
+        assertEquals(listOf("Picnic"), names(EventListQuery()))
+        assertEquals(listOf("Followed"), store.observeTagsOf(own).first().map { it.name })
     }
 
     @Test

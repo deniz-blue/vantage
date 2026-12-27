@@ -196,4 +196,11 @@ class EventSourceTest {
             assertEquals(source.type.serialName, written.jsonObject["type"]?.jsonPrimitive?.content)
         }
     }
+
+    @Test
+    fun aFollowedAtEventIsSharedByItsAddress() {
+        val followed = EventSource.Calendar(SubscribedCalendar.Store("https://protocal.test/calendars/abc/"), "at://did:plc:abc/directory.evnt.event/1")
+
+        assertEquals(EventsLink.Intent(at = followed.uid), EventsLink.intentFor(followed))
+    }
 }
