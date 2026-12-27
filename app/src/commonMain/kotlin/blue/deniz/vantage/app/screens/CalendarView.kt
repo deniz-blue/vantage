@@ -3,6 +3,7 @@ package blue.deniz.vantage.app.screens
 import blue.deniz.vantage.core.CalendarMarks
 import blue.deniz.vantage.core.shownOccurrences
 import blue.deniz.vantage.core.isCancelledOn
+import blue.deniz.vantage.core.daysIn
 
 
 import blue.deniz.vantage.ui.Card
@@ -109,7 +110,6 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import blue.deniz.vantage.app.SelectAllShortcut
 
-private const val MAX_DAYS_PER_OCCURRENCE = 62
 private const val MAX_EVENTS_PER_MONTH = 500
 private const val OUTSIDE_MONTH_ALPHA = 0.5f
 private val WEEKDAY_LABELS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -132,21 +132,12 @@ private sealed interface CalendarBarItem {
     data class Marker(val marker: CalendarMarker) : CalendarBarItem
 }
 
-private fun EventFormatting.localDaysOf(occurrence: Occurrence): List<LocalDate> {
-    val first = occurrence.start?.let(::localDateOrNull) ?: return emptyList()
-    val last = lastDayOf(occurrence)?.takeIf { it >= first } ?: first
-    return generateSequence(first) { it.plus(DatePeriod(days = 1)) }
-        .takeWhile { it <= last }
-        .take(MAX_DAYS_PER_OCCURRENCE)
-        .toList()
-}
-
 private fun EventFormatting.occurrenceSpans(events: List<ResolvedEvent>): List<DaySpan<CalendarBarItem>> =
     events.flatMap { event ->
         event.data?.occurrences.orEmpty().mapNotNull { occurrence ->
-            val days = localDaysOf(occurrence)
+            val days = occurrence.daysIn(timeZone) ?: return@mapNotNull null
             val cancelled = event.data?.isCancelledOn(occurrence) == true
-            if (days.isEmpty()) null else DaySpan<CalendarBarItem>(CalendarBarItem.Event(event, cancelled), days.first(), days.last())
+            DaySpan<CalendarBarItem>(CalendarBarItem.Event(event, cancelled), days.start, days.endInclusive)
         }.distinct()
     }
 
@@ -160,16 +151,8 @@ internal fun EventFormatting.periodSpans(periods: List<CalendarPeriod>): List<Da
         DaySpan(period, first, maxOf(first, last))
     }
 
-private fun EventFormatting.eventsByDay(events: List<ResolvedEvent>): Map<LocalDate, List<ResolvedEvent>> {
-    val days = mutableMapOf<LocalDate, MutableList<ResolvedEvent>>()
-    for (event in events) {
-        val eventDays = event.data?.occurrences.orEmpty()
-            .flatMap { occurrence -> localDaysOf(occurrence) }
-            .toSet()
-        for (day in eventDays) days.getOrPut(day) { mutableListOf() } += event
-    }
-    return days
-}
+private fun EventFormatting.eventsOn(day: LocalDate, events: List<ResolvedEvent>): List<ResolvedEvent> =
+    events.filter { event -> event.data?.occurrences.orEmpty().any { occurrence -> occurrence.daysIn(timeZone)?.contains(day) == true } }
 
 @Stable
 class CalendarSelection(today: LocalDate) {
@@ -316,7 +299,7 @@ private fun DaySheet(
                 val dayQuery = remember(day, state.timeZone) { daysQuery(day, day, state.timeZone) }
                 collectAcrossNavigation("$screen day events", listOf(events, dayQuery)) { events.list(dayQuery, MAX_EVENTS_PER_MONTH) }
             }
-        val dayEvents = remember(listing, cards.formatting, day) { cards.formatting.eventsByDay(listing?.events.orEmpty())[day].orEmpty() }
+        val dayEvents = remember(listing, cards.formatting, day) { cards.formatting.eventsOn(day, listing?.events.orEmpty()) }
         val dayPeriods = remember(marks.periods, cards.formatting, day) { cards.formatting.periodSpans(marks.periods).filter { day in it } }
         val dayMarkers = remember(marks.markers, cards.formatting, day) { marks.markers.filter { cards.formatting.localDateOrNull(it.at) == day } }
         SelectAllShortcut(state) { actions.selectAll(dayEvents) }

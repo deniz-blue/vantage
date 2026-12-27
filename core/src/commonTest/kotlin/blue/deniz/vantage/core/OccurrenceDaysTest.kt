@@ -61,4 +61,18 @@ class OccurrenceDaysTest {
         assertEquals(LocalDate(2026, 12, 14), occurrence.lastDayIn(ZONE))
         assertEquals(LocalDate(2026, 12, 13), occurrence.lastDayIn(TimeZone.UTC))
     }
+
+    @Test
+    fun aLongOccurrenceRunsToItsLastDay() {
+        val exhibition = Occurrence(PartialDate.Day(2026, 1, 10, VILNIUS), PartialDate.Day(2026, 9, 30, VILNIUS))
+
+        assertEquals(LocalDate(2026, 1, 10)..LocalDate(2026, 9, 30), exhibition.daysIn(ZONE))
+    }
+
+    @Test
+    fun theDaysOfAnOccurrenceAreTheViewers() {
+        assertEquals(LocalDate(2026, 12, 14)..LocalDate(2026, 12, 14), Occurrence(time(14, 1)).daysIn(ZONE))
+        assertEquals(LocalDate(2026, 12, 13)..LocalDate(2026, 12, 13), Occurrence(time(14, 1)).daysIn(TimeZone.of("Europe/London")))
+        assertNull(Occurrence(PartialDate.Month(2026, 12, VILNIUS)).daysIn(ZONE))
+    }
 }
