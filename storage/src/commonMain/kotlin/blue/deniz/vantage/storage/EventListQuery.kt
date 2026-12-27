@@ -29,7 +29,10 @@ data class EventListQuery(
     enum class Order { RecentlyAdded, Name, Start, StartDescending }
 }
 
-private fun escapeLike(text: String) = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+private fun globContaining(text: String) = text.asIterable().joinToString("", prefix = "*", postfix = "*") { char ->
+    val cases = setOf(char, char.lowercaseChar(), char.uppercaseChar(), char.titlecaseChar())
+    if (cases.size == 1 && char !in "*?[") char.toString() else cases.joinToString("", prefix = "[", postfix = "]")
+}
 
 private fun placeholders(count: Int) = List(count) { "?" }.joinToString(", ")
 
@@ -48,10 +51,10 @@ internal fun EventListQuery.toRawQuery(includesTestEvents: Boolean = false): Roo
         arguments.addAll(it)
     }
     search?.trim()?.takeIf { it.isNotEmpty() }?.let { text ->
-        val pattern = "%${escapeLike(text)}%"
-        conditions += "(EXISTS (SELECT 1 FROM json_each(c.data, '$.name') WHERE value LIKE ? ESCAPE '\\')" +
-            " OR EXISTS (SELECT 1 FROM json_each(c.data, '$.venue.name') WHERE value LIKE ? ESCAPE '\\')" +
-            " OR json_extract(c.data, '$.venue.address') LIKE ? ESCAPE '\\')"
+        val pattern = globContaining(text)
+        conditions += "(EXISTS (SELECT 1 FROM json_each(c.data, '$.name') WHERE value GLOB ?)" +
+            " OR EXISTS (SELECT 1 FROM json_each(c.data, '$.venue.name') WHERE value GLOB ?)" +
+            " OR json_extract(c.data, '$.venue.address') GLOB ?)"
         repeat(3) { arguments += pattern }
     }
     when (hasError) {

@@ -473,6 +473,36 @@ class EventStoreTest {
     }
 
     @Test
+    fun searchIgnoresCaseInEveryAlphabet() = runTest {
+        store.add(
+            EventResolver(EventFetcher(client)).parse(
+                ResolvedEvent(
+                    source = EventSource.Local(),
+                    format = EventFormat.OpenEvnt,
+                    raw = """{"v":"0.2","id":"urn:example:dance","name":{"en":"Šokiai 🎉"},"venue":{"name":{"lt":"Ąžuolynas"},"address":"Ėglių g. 1"}}""",
+                ),
+            ),
+        )
+
+        for (text in listOf("šokiai", "ŠOKIAI", "okiai 🎉", "ąžuol", "ėglių")) {
+            assertEquals(listOf("Šokiai 🎉"), names(EventListQuery(search = text)), text)
+        }
+        assertEquals(emptyList(), names(EventListQuery(search = "sokiai")))
+    }
+
+    @Test
+    fun searchTakesPatternCharactersLiterally() = runTest {
+        local("What? [live] *new*")
+
+        for (text in listOf("what?", "[LIVE]", "*new*", "?", "[", "]", "*")) {
+            assertEquals(listOf("What? [live] *new*"), names(EventListQuery(search = text)), text)
+        }
+        for (text in listOf("wh?t", "[l]", "w*new")) {
+            assertEquals(emptyList(), names(EventListQuery(search = text)), text)
+        }
+    }
+
+    @Test
     fun searchesNamesAndFiltersByTags() = runTest {
         val picnic = local("Picnic in the park")
         val meetup = local("Open Evnt meetup")
