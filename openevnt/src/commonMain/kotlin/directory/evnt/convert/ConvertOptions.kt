@@ -5,12 +5,14 @@ import directory.evnt.PartialDate
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.datetime.LocalDate
 
 data class ConvertOptions(
     val language: String = "en",
     val timeZoneId: String = "UTC",
     val did: String? = null,
     val id: String? = null,
+    val repeatsWithin: ClosedRange<LocalDate>? = null,
 )
 
 @OptIn(ExperimentalUuidApi::class)

@@ -5,6 +5,8 @@ import directory.evnt.Occurrence
 import directory.evnt.OpenEvnt
 import directory.evnt.PartialDate
 import directory.evnt.Venue
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.DateTimePeriod
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -137,9 +139,70 @@ private fun PartialDate.shiftedByDays(days: Int): PartialDate = when (this) {
 
 private fun CalendarComponent.occurrence(fallbackTimeZoneId: String, eventStatus: OpenEvnt.Status?): Occurrence? {
     val start = first("DTSTART")?.dateOrNull(fallbackTimeZoneId) ?: return null
-    val end = first("DTEND")?.dateOrNull(fallbackTimeZoneId, exclusiveEnd = true)
+    val end = first("DTEND")?.dateOrNull(fallbackTimeZoneId, exclusiveEnd = true) ?: first("DURATION")?.value?.let { start.endAfter(it) }
     val cancelledAlone = status() == OpenEvnt.Status.Cancelled && eventStatus != OpenEvnt.Status.Cancelled
     return occurrenceOf(start, end, cancelledAlone)
+}
+
+private fun PartialDate.endAfter(duration: String): PartialDate? {
+    val length = runCatching { DateTimePeriod.parse(duration.trim()) }.getOrNull() ?: return null
+    return when (this) {
+        is PartialDate.Day -> {
+            val dayAfter = toLocalDate().plus(DatePeriod(length.years, length.months, length.days))
+            PartialDate.Day(dayAfter.minus(1, DateTimeUnit.DAY), timeZoneId)
+        }
+        is PartialDate.Time -> PartialDate.fromInstant(startInstant.plus(length, TimeZone.of(timeZoneId)), timeZoneId)
+        else -> null
+    }
+}
+
+private fun groupedByUid(events: List<CalendarComponent>): Map<String, List<CalendarComponent>> = events.withIndex()
+    .groupBy({ (index, event) -> event.first("UID")?.value?.trim()?.takeIf { it.isNotEmpty() } ?: "event-$index" }, { it.value })
+
+private fun seriesComponent(versions: List<CalendarComponent>) = versions.firstOrNull { it.first("RECURRENCE-ID") == null } ?: versions.first()
+
+private fun CalendarComponent.repeatRule(fallbackTimeZoneId: String, start: PartialDate?): RecurrenceRule? {
+    if (all("EXRULE").isNotEmpty()) return null
+    val value = all("RRULE").singleOrNull()?.value ?: return null
+    return RecurrenceRule.parse(value) { until ->
+        ContentLine("UNTIL", emptyMap(), until).dateOrNull(fallbackTimeZoneId)?.let { lastRepeatDate(it, start) }
+    }
+}
+
+private class Listing(val occurrences: List<Occurrence>, val leavesRepeatsOut: Boolean)
+
+private fun occurrencesOf(
+    versions: List<CalendarComponent>,
+    fallbackTimeZoneId: String,
+    until: (LocalDate) -> LocalDate,
+    eventStatus: OpenEvnt.Status?,
+): Listing {
+    val series = seriesComponent(versions)
+    fun asWritten() = Listing(
+        versions.mapNotNull { it.occurrence(fallbackTimeZoneId, eventStatus) }.sortedBy { it.start?.startInstant },
+        leavesRepeatsOut = series.first("RRULE") != null,
+    )
+
+    val first = series.occurrence(fallbackTimeZoneId, eventStatus) ?: return asWritten()
+    val rule = series.repeatRule(fallbackTimeZoneId, first.start) ?: return asWritten()
+    if (versions.any { it.first("RECURRENCE-ID")?.parameters?.containsKey("RANGE") == true }) return asWritten()
+    val firstDate = first.start?.let(::localDateOf) ?: return asWritten()
+    val startZone = (first.start as? PartialDate.Time)?.timeZone
+    val excluded = series.excludedDates(fallbackTimeZoneId, startZone)
+    val changed = versions.filter { it !== series }.mapNotNull { version ->
+        val replaced = version.recurrenceDateOrNull(fallbackTimeZoneId, startZone) ?: return@mapNotNull null
+        version.occurrence(fallbackTimeZoneId, eventStatus)?.let { replaced to it }
+    }.toMap()
+    val lastWanted = until(firstDate)
+    val repeated = rule.datesFrom(firstDate, lastWanted)
+        .takeWhile { it <= lastWanted }
+        .filter { it !in excluded && it !in changed }
+        .map { date ->
+            val days = (date.toEpochDays() - firstDate.toEpochDays()).toInt()
+            first.copy(start = first.start?.shiftedByDays(days), end = first.end?.shiftedByDays(days))
+        }
+        .toList()
+    return Listing((repeated + changed.values).sortedBy { it.start?.startInstant }, leavesRepeatsOut = false)
 }
 
 private fun occurrenceOf(start: PartialDate, end: PartialDate?, cancelled: Boolean) =
@@ -173,39 +236,17 @@ object ICalendar {
         parseCalendar(text).firstOrNull { it.name == "VCALENDAR" }?.first("X-WR-CALNAME")?.text()
 
     fun readEntries(text: String, within: ClosedRange<LocalDate>, options: ConvertOptions = ConvertOptions()): List<ICalendarEntry> {
-        val zone = options.timeZoneId
         val events = parseCalendar(text)
             .flatMap { if (it.name == "VCALENDAR") it.children else listOf(it) }
             .filter { it.name == "VEVENT" }
-        return events.withIndex()
-            .groupBy({ (index, event) -> event.first("UID")?.value?.trim()?.takeIf { it.isNotEmpty() } ?: "event-$index" }, { it.value })
-            .mapNotNull { (uid, versions) ->
-                val main = versions.firstOrNull { it.first("RECURRENCE-ID") == null } ?: versions.first()
-                val status = main.status()
-                val first = main.occurrence(zone, status) ?: return@mapNotNull null
-                val startZone = (first.start as? PartialDate.Time)?.timeZone
-                val overrides = versions.filter { it !== main }.mapNotNull { override -> override.recurrenceDateOrNull(zone, startZone)?.let { it to override } }.toMap()
-                val rule = main.first("RRULE")?.value?.let { value ->
-                    RecurrenceRule.parse(value) { until -> ContentLine("UNTIL", emptyMap(), until).dateOrNull(zone)?.let { lastRepeatDate(it, first.start) } }
-                }
-                val firstDate = first.start?.let(::localDateOf)
-                val occurrences = if (rule == null || firstDate == null) {
-                    sequenceOf(first)
-                } else {
-                    val excluded = main.excludedDates(zone, startZone)
-                    rule.datesFrom(firstDate)
-                        .takeWhile { it <= within.endInclusive }
-                        .filter { it !in excluded }
-                        .map { date ->
-                            overrides[date]?.occurrence(zone, status) ?: run {
-                                val days = (date.toEpochDays() - firstDate.toEpochDays()).toInt()
-                                first.copy(start = first.start?.shiftedByDays(days), end = first.end?.shiftedByDays(days))
-                            }
-                        }
-                }.filter { occurrence -> occurrence.lastDay()?.let { it >= within.start } ?: false }.toList()
-                if (occurrences.isEmpty()) return@mapNotNull null
-                ICalendarEntry(uid, main.toOpenEvnt(uid, occurrences, options))
-            }
+        return groupedByUid(events).mapNotNull { (uid, versions) ->
+            val series = seriesComponent(versions)
+            val listing = occurrencesOf(versions, options.timeZoneId, { within.endInclusive }, series.status())
+            val occurrences = listing.occurrences
+                .filter { occurrence -> listing.leavesRepeatsOut || occurrence.lastDay()?.let { it >= within.start } ?: false }
+            if (occurrences.isEmpty()) return@mapNotNull null
+            ICalendarEntry(uid, series.toOpenEvnt(uid, occurrences, options))
+        }
     }
 
     fun read(text: String, options: ConvertOptions = ConvertOptions()): OpenEvnt {
@@ -213,16 +254,18 @@ object ICalendar {
         val events = parseCalendar(text)
             .flatMap { if (it.name == "VCALENDAR") it.children else listOf(it) }
             .filter { it.name == "VEVENT" }
-        val first = events.firstOrNull() ?: throw IllegalArgumentException("No VEVENT found in calendar input")
+        val groups = groupedByUid(events).values
+        val first = groups.firstOrNull()?.let(::seriesComponent) ?: throw IllegalArgumentException("No VEVENT found in calendar input")
         val status = first.status()
 
         val location = events.firstNotNullOfOrNull { event -> event.all("LOCATION").firstNotNullOfOrNull { it.text() } }
-        val occurrences = events.mapNotNull { event ->
-            val start = event.first("DTSTART")?.dateOrNull(options.timeZoneId) ?: return@mapNotNull null
-            val end = event.first("DTEND")?.dateOrNull(options.timeZoneId, exclusiveEnd = true)
-            val cancelledAlone = event.status() == OpenEvnt.Status.Cancelled && status != OpenEvnt.Status.Cancelled
-            occurrenceOf(start, end, cancelledAlone)
-        }
+        val occurrences = groups.flatMap { versions ->
+            val listed = occurrencesOf(versions, options.timeZoneId, { options.repeatsWithin?.endInclusive ?: it.plus(DatePeriod(years = 2)) }, status).occurrences
+            val isRepeating = seriesComponent(versions).first("RRULE") != null
+            val wanted = options.repeatsWithin?.takeIf { isRepeating } ?: return@flatMap listed
+            listed.filter { occurrence -> occurrence.lastDay()?.let { it >= wanted.start } ?: false }
+                .ifEmpty { listOfNotNull(seriesComponent(versions).occurrence(options.timeZoneId, status)) }
+        }.sortedBy { it.start?.startInstant }
 
         val components = buildList<Component> {
             first.first("DESCRIPTION")?.text()?.let { add(plainText(it, language)) }

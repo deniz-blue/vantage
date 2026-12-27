@@ -3,6 +3,9 @@ package blue.deniz.vantage.core
 import directory.evnt.InvalidOpenEvntException
 import directory.evnt.convert.ConvertOptions
 import kotlinx.coroutines.CancellationException
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.SerializationException
 import kotlin.time.Clock
 
@@ -65,7 +68,9 @@ class EventResolver(
         val raw = event.raw ?: return event
         val format = if (event.format == EventFormat.Unknown) inferEventFormat(raw) else event.format
         return try {
-            val options = convertOptions.copy(timeZoneId = timeZoneId())
+            val zone = timeZoneId()
+            val thisYear = clock.now().toLocalDateTime(TimeZone.of(zone)).year
+            val options = convertOptions.copy(timeZoneId = zone, repeatsWithin = LocalDate(thisYear - 1, 1, 1)..LocalDate(thisYear + 1, 12, 31))
             event.copy(format = format, data = parseEvent(raw, format, event.source, options), parseError = null)
         } catch (failed: Exception) {
             event.copy(format = format, data = null, parseError = failed.toParseError())
