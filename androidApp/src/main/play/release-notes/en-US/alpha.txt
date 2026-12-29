@@ -1,18 +1,19 @@
 Added
-• Sync through a smallsync server
-• Reminders before an event starts
-• Ongoing event notification
-• Event image gallery
-• Share a tag as a list
-• Import events from ticket pages
-• Offline Folio edits upload later
+• Sign in to sync with smallsync
+• Follow a smallsync store
+• OpenMeet events
+• Venue maps, fullscreen
+• Reminders for markers
+• Convert events to markers or periods
+• Discord formatting in descriptions
+• Zoom in the image viewer
 
 Changed
-• Settings regrouped
-• Cards show the banner when there's no background
-• Vaguer dates (Jan 2027) sort after exact ones
-• Event details: venue card, relative day, share sheet
+• Open in Maps uses your maps app
+• End an ongoing event from its notification
 
 Fixed
-• Day-only events no longer say All Day
-• Line breaks in descriptions
+• Edits lost while syncing or uploading
+• Reminders after a time zone change
+• Repeating events from .ics files
+• Back returns to the card you opened
