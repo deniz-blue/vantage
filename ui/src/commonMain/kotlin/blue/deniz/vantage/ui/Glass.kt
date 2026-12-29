@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -95,6 +96,7 @@ private fun Modifier.glassBehind(backdrop: Backdrop, shape: Shape, tint: Color):
     var position by remember { mutableStateOf(Offset.Zero) }
     return this
         .onGloballyPositioned { position = it.positionInRoot() }
+        .graphicsLayer()
         .drawBehind {
             val source = backdrop.layer ?: return@drawBehind
             backdrop.drawCount
