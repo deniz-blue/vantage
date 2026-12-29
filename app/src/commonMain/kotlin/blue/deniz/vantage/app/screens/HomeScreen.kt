@@ -1,6 +1,7 @@
 package blue.deniz.vantage.app.screens
 
 import androidx.compose.ui.platform.LocalUriHandler
+import blue.deniz.vantage.ui.EventCardId
 import blue.deniz.vantage.ui.growsIntoEventPage
 import blue.deniz.vantage.ui.LoadingSpinner
 import androidx.compose.foundation.background
@@ -152,7 +153,7 @@ fun HomeScreen(state: AppState) {
                             when (tile) {
                                 is HomeTile.UpcomingEvents -> UpcomingEventsTile(state, tile, tile.title(tagNames), spaceBesideColumn)
                                 is HomeTile.Weather -> WeatherTile(state, tile, onChoosePlace = { weatherPlaceFor = tile.id })
-                                is HomeTile.AtAGlance -> AtAGlanceTile(state, tile.title(tagNames), onChooseMyLocation = { choosingMyLocation = true })
+                                is HomeTile.AtAGlance -> AtAGlanceTile(state, tile, tile.title(tagNames), onChooseMyLocation = { choosingMyLocation = true })
                                 is HomeTile.AndroidApp -> AndroidAppTile(tile.title(tagNames))
                                 is HomeTile.Feed -> FeedTile(state, tile, tile.title(tagNames), spaceBesideColumn)
                             }
@@ -177,8 +178,10 @@ fun HomeScreen(state: AppState) {
     MyLocationSheet(state, choosingMyLocation, onDismiss = { choosingMyLocation = false })
 }
 
+private fun ResolvedEvent.cardIn(tile: HomeTile) = id?.let { EventCardId(it, tile.id) }
+
 @Composable
-private fun AtAGlanceTile(state: AppState, title: String, onChooseMyLocation: () -> Unit) {
+private fun AtAGlanceTile(state: AppState, tile: HomeTile, title: String, onChooseMyLocation: () -> Unit) {
     val marks = rememberLoadedCalendarMarks(state)
     val formatting = state.formatting
     val now = state.now
@@ -212,13 +215,13 @@ private fun AtAGlanceTile(state: AppState, title: String, onChooseMyLocation: ()
                         formatting,
                         state.preferredLanguages,
                         now,
-                        Modifier.growsIntoEventPage(event.id),
-                        onClick = event.id?.let { id -> { state.openEvent(id, fromCard = true) } },
+                        Modifier.growsIntoEventPage(event.cardIn(tile)),
+                        onClick = event.cardIn(tile)?.let { card -> { state.openEvent(card.eventId, fromCard = card) } },
                         onLongClick = { state.openActionsSheet(event) },
                         accentColor = state.calendars.colorOf(event.source)?.let(::Color),
                     )
                 }
-                for (event in upcoming) GlanceEventRow(state, event, now)
+                for (event in upcoming) GlanceEventRow(state, tile, event, now)
             }
         }
     }
@@ -228,13 +231,13 @@ private const val GLANCE_EVENTS_READ = 20
 private const val GLANCE_UPCOMING_SHOWN = 2
 
 @Composable
-private fun GlanceEventRow(state: AppState, event: ResolvedEvent, now: Instant) {
+private fun GlanceEventRow(state: AppState, tile: HomeTile, event: ResolvedEvent, now: Instant) {
     val formatting = state.formatting
     val start = remember(event.data, now) { event.data?.nextOccurrenceAt(now)?.start }
     val startText = start?.let { listOfNotNull(formatting.formatShortDay(it), (it as? PartialDate.Time)?.let(formatting::formatTime)).joinToString(" · ") }
     Card(
-        Modifier.fillMaxWidth().growsIntoEventPage(event.id),
-        onClick = event.id?.let { id -> { state.openEvent(id, fromCard = true) } },
+        Modifier.fillMaxWidth().growsIntoEventPage(event.cardIn(tile)),
+        onClick = event.cardIn(tile)?.let { card -> { state.openEvent(card.eventId, fromCard = card) } },
         onLongClick = { state.openActionsSheet(event) },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -285,6 +288,7 @@ private fun Modifier.extendPastSides(by: Dp) = layout { measurable, constraints 
 @Composable
 private fun TileEvents(
     state: AppState,
+    tile: HomeTile,
     events: List<ResolvedEvent>,
     layout: EventCardStyle,
     spaceBesideColumn: Dp,
@@ -307,8 +311,8 @@ private fun TileEvents(
             items(events, key = { it.id ?: it.hashCode() }) { event ->
                 val changeLabel = unseenDifferences[event.id]?.shortLabel()
                 when (layout) {
-                    EventCardStyle.Posters -> EventPosterCard(event, formatting, state.preferredLanguages, now, Modifier.growsIntoEventPage(event.id), onClick = open(event), onLongClick = actions(event), changeLabel = changeLabel)
-                    else -> EventTicketCard(event, formatting, state.preferredLanguages, now, Modifier.growsIntoEventPage(event.id), onClick = open(event), onLongClick = actions(event), changeLabel = changeLabel)
+                    EventCardStyle.Posters -> EventPosterCard(event, formatting, state.preferredLanguages, now, Modifier.growsIntoEventPage(event.cardIn(tile)), onClick = open(event), onLongClick = actions(event), changeLabel = changeLabel)
+                    else -> EventTicketCard(event, formatting, state.preferredLanguages, now, Modifier.growsIntoEventPage(event.cardIn(tile)), onClick = open(event), onLongClick = actions(event), changeLabel = changeLabel)
                 }
             }
         }
@@ -322,7 +326,7 @@ private fun TileEvents(
                 formatting,
                 state.preferredLanguages,
                 now,
-                Modifier.growsIntoEventPage(event.id),
+                Modifier.growsIntoEventPage(event.cardIn(tile)),
                 onClick = open(event),
                 onLongClick = actions(event),
                 tags = tagsByEvent[event.id].orEmpty(),
@@ -333,7 +337,7 @@ private fun TileEvents(
                 event,
                 formatting,
                 state.preferredLanguages,
-                Modifier.growsIntoEventPage(event.id),
+                Modifier.growsIntoEventPage(event.cardIn(tile)),
                 onClick = open(event),
                 onOpenActions = actions(event),
                 tags = tagsByEvent[event.id].orEmpty(),
@@ -362,10 +366,11 @@ private fun UpcomingEventsTile(state: AppState, tile: HomeTile.UpcomingEvents, t
     }
     TileEvents(
         state,
+        tile,
         events,
         tile.layout,
         spaceBesideColumn,
-        open = { event -> event.id?.let { id -> { state.openEvent(id, fromCard = true) } } },
+        open = { event -> event.cardIn(tile)?.let { card -> { state.openEvent(card.eventId, fromCard = card) } } },
     )
 }
 
@@ -381,7 +386,7 @@ private fun FeedTile(state: AppState, tile: HomeTile.Feed, title: String, spaceB
         if (events.isEmpty()) {
             TileMessage("Nothing coming up")
         } else {
-            TileEvents(state, events, tile.layout, spaceBesideColumn, open = { event ->
+            TileEvents(state, tile, events, tile.layout, spaceBesideColumn, open = { event ->
                 EventsLink.intentFor(event.source)?.let { intent -> { state.navigator.open(Route.EventFromLink(intent)) } }
             })
         }

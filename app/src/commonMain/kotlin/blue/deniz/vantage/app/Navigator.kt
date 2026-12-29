@@ -6,6 +6,7 @@ import blue.deniz.vantage.core.EventFeed
 import blue.deniz.vantage.core.EventsLink
 import blue.deniz.vantage.core.SharedList
 import blue.deniz.vantage.core.SubscribedCalendar
+import blue.deniz.vantage.ui.EventCardId
 import directory.evnt.Occurrence
 import directory.evnt.OpenEvnt
 import directory.evnt.Venue
@@ -18,7 +19,7 @@ sealed interface Route {
     data object Home : Tab
     data object MyEvents : Tab
     data object Settings : Tab
-    data class EventDetails(val id: String, val openedFromCard: Boolean = false) : Route
+    data class EventDetails(val id: String, val openedFromCard: EventCardId? = null) : Route
     data class EventOccurrence(val event: OpenEvnt, val occurrence: Occurrence) : Route
     data class EventFromLink(val intent: EventsLink.Intent) : Route
     data class Feed(val feed: EventFeed) : Route

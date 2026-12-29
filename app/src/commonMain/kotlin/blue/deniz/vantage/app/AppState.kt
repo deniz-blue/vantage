@@ -74,6 +74,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
+import blue.deniz.vantage.ui.EventCardId
 import blue.deniz.vantage.ui.HeldKeys
 import blue.deniz.vantage.ui.handleEscapeKey
 
@@ -291,7 +292,7 @@ class AppState(
         when {
             keys.shiftAtLastPress -> selectEventRange(shownIds, id)
             isSelectingEvents || keys.ctrlOrMetaAtLastPress -> toggleEventSelected(id)
-            else -> openEvent(id, fromCard = true)
+            else -> openEvent(id, fromCard = EventCardId(id))
         }
     }
 
@@ -558,7 +559,7 @@ class AppState(
         return true
     }
 
-    fun openEvent(id: String, fromCard: Boolean = false) {
+    fun openEvent(id: String, fromCard: EventCardId? = null) {
         navigator.open(Route.EventDetails(id, openedFromCard = fromCard))
     }
 

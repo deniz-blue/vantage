@@ -30,16 +30,16 @@ class ScreenTransition(val sharedElements: SharedTransitionScope, val screenVisi
 
 val LocalScreenTransition = staticCompositionLocalOf<ScreenTransition?> { null }
 
-private data class EventPageBoundsKey(val eventId: String)
+data class EventCardId(val eventId: String, val tileId: String? = null)
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.growsIntoEventPage(eventId: String?): Modifier {
+fun Modifier.growsIntoEventPage(card: EventCardId?): Modifier {
     val transition = LocalScreenTransition.current
-    if (transition == null || eventId == null) return this
+    if (transition == null || card == null) return this
     return with(transition.sharedElements) {
         sharedBounds(
-            rememberSharedContentState(EventPageBoundsKey(eventId)),
+            rememberSharedContentState(card),
             transition.screenVisibility,
             clipInOverlayDuringTransition = OverlayClip(CardShape),
         )
@@ -48,13 +48,13 @@ fun Modifier.growsIntoEventPage(eventId: String?): Modifier {
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun EventPageGrowingFromCard(eventId: String, content: @Composable () -> Unit) {
+fun EventPageGrowingFromCard(card: EventCardId, content: @Composable () -> Unit) {
     val transition = LocalScreenTransition.current ?: return content()
     val corner = transition.screenVisibility.transition.animateDp(label = "event page corner") { if (it == EnterExitState.Visible) 0.dp else Radius.md }
     val shape = remember(corner) { RoundedCornerShapeOf(corner) }
     val bounds = with(transition.sharedElements) {
         Modifier.fillMaxSize().sharedBounds(
-            rememberSharedContentState(EventPageBoundsKey(eventId)),
+            rememberSharedContentState(card),
             transition.screenVisibility,
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
             clipInOverlayDuringTransition = OverlayClip(shape),

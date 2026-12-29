@@ -1,5 +1,6 @@
 package blue.deniz.vantage.app.screens
 
+import blue.deniz.vantage.ui.EventCardId
 import blue.deniz.vantage.ui.growsIntoEventPage
 import androidx.compose.ui.graphics.graphicsLayer
 import blue.deniz.vantage.ui.backdropSource
@@ -345,7 +346,7 @@ fun StyledEventCard(
     selectionMarkInside: Boolean = true,
 ) {
     val heldKeys = rememberHeldKeys()
-    val cardModifier = modifier.growsIntoEventPage(event.id)
+    val cardModifier = modifier.growsIntoEventPage(event.id?.let { EventCardId(it) })
     val onClick = { actions.click(event, shown, heldKeys) }
     val onLongClick = if (actions.isSelecting) null else actions.actionsFor(event)
     val fallbackTitle = cards.fallbackTitleOf(event, listing)

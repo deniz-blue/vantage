@@ -166,7 +166,7 @@ private fun AnimatedContentTransitionScope<StackEntry>.screenTransition(): Conte
     val popping = targetState.depth < initialState.depth
     if (!pushing && !popping) return fadeIn(ScreenFadeIn) togetherWith fadeOut(ScreenFadeOut)
     val page = if (pushing) targetState.route else initialState.route
-    if (page is Route.EventDetails && page.openedFromCard) {
+    if (page is Route.EventDetails && page.openedFromCard != null) {
         return (EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished).apply { if (popping) targetContentZIndex = -1f }
     }
     val direction = if (pushing) 1 else -1
@@ -231,8 +231,8 @@ fun VantageApp(state: AppState) {
                                             Box(Modifier.blockingPointerInputWhile { transition.targetState != EnterExitState.Visible }, propagateMinConstraints = true) {
                                                 when (val route = entry.route) {
                                                     is Route.Tab -> TabShell(state, route, tabBackdrop, showsSnackbars = route == navigator.current)
-                                                    is Route.EventDetails -> if (route.openedFromCard) {
-                                                        EventPageGrowingFromCard(route.id) { EventDetailsScreen(state, route.id) }
+                                                    is Route.EventDetails -> if (route.openedFromCard != null) {
+                                                        EventPageGrowingFromCard(route.openedFromCard) { EventDetailsScreen(state, route.id) }
                                                     } else {
                                                         EventDetailsScreen(state, route.id)
                                                     }
