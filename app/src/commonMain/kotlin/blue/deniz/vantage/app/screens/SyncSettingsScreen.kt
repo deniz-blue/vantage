@@ -1,5 +1,6 @@
 package blue.deniz.vantage.app.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +18,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -25,6 +29,7 @@ import blue.deniz.vantage.app.Route
 import blue.deniz.vantage.app.collectAcrossSession
 import blue.deniz.vantage.app.rememberSignInPageOpener
 import blue.deniz.vantage.core.SmallsyncException
+import blue.deniz.vantage.core.SmallsyncWithoutSignInException
 import blue.deniz.vantage.storage.StoreSync
 import blue.deniz.vantage.storage.SyncStatus
 import blue.deniz.vantage.storage.signInProblemOf
@@ -80,14 +85,14 @@ fun SyncSettingsScreen(state: AppState) {
 fun CustomSyncStoreScreen(state: AppState) {
     val sync = state.storeSync ?: return
     SettingsPage("Custom", onBack = { state.navigator.goBack() }) {
-        ConnectForm(sync, onConnected = { state.navigator.goBack() })
+        ConnectForm(state, sync, onConnected = { state.navigator.goBack() })
     }
 }
 
 private class SignInAction(val isBusy: Boolean, val problem: String?, val start: (storeUrl: String) -> Unit)
 
 @Composable
-private fun rememberSignInAction(state: AppState, sync: StoreSync): SignInAction {
+private fun rememberSignInAction(state: AppState, sync: StoreSync, onNoSignIn: (() -> Unit)? = null): SignInAction {
     val scope = rememberCoroutineScope()
     val openPage = rememberSignInPageOpener()
     val progress by sync.signInProgress.collectAsState()
@@ -105,7 +110,7 @@ private fun rememberSignInAction(state: AppState, sync: StoreSync): SignInAction
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failed: Exception) {
-                startProblem = signInProblemOf(failed)
+                if (failed is SmallsyncWithoutSignInException && onNoSignIn != null) onNoSignIn() else startProblem = signInProblemOf(failed)
             } finally {
                 starting = false
             }
@@ -130,17 +135,29 @@ private fun ProviderList(state: AppState, signIn: SignInAction) {
 }
 
 @Composable
-private fun ConnectForm(sync: StoreSync, onConnected: () -> Unit) {
+private fun ConnectForm(state: AppState, sync: StoreSync, onConnected: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var storeUrl by rememberSaveable { mutableStateOf("") }
+    var address by rememberSaveable { mutableStateOf("") }
+    val storeUrl = if ("://" in address) address else "https://$address"
     var token by remember { mutableStateOf("") }
+    val tokenFocus = remember { FocusRequester() }
+    var needsToken by rememberSaveable { mutableStateOf(false) }
+    val signIn = rememberSignInAction(state, sync, onNoSignIn = { needsToken = true })
+    var signInUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var connecting by remember { mutableStateOf(false) }
     var storeProblem by remember { mutableStateOf<String?>(null) }
     var tokenProblem by remember { mutableStateOf<String?>(null) }
-    val canConnect = storeUrl.startsWith("https://") && token.isNotBlank() && !connecting
+    val isBusy = connecting || signIn.isBusy
+    val canConnect = address.isNotEmpty() && storeUrl.startsWith("https://") && (!needsToken || token.isNotBlank()) && !isBusy
+    val shownStoreProblem = storeProblem ?: signIn.problem.takeIf { storeUrl == signInUrl }
 
     fun connect() {
         if (!canConnect) return
+        if (!needsToken) {
+            signInUrl = storeUrl
+            signIn.start(storeUrl)
+            return
+        }
         connecting = true
         storeProblem = null
         tokenProblem = null
@@ -160,33 +177,39 @@ private fun ConnectForm(sync: StoreSync, onConnected: () -> Unit) {
 
     Column(Modifier.padding(horizontal = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         TextInput(
-            value = storeUrl,
+            value = address,
             onValueChange = {
-                storeUrl = it.trim()
+                address = it.trim()
                 storeProblem = null
+                needsToken = false
+                token = ""
             },
             modifier = Modifier.fillMaxWidth(),
             label = "Store",
             placeholder = "https://…",
-            problem = storeProblem,
-            showsProblem = storeProblem != null,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            problem = shownStoreProblem,
+            showsProblem = shownStoreProblem != null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { connect() }),
         )
-        TextInput(
-            value = token,
-            onValueChange = {
-                token = it
-                tokenProblem = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = "Token",
-            problem = tokenProblem,
-            showsProblem = tokenProblem != null,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { connect() }),
-        )
-        Button("Connect", onClick = ::connect, primary = true, enabled = canConnect, busy = connecting, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs))
+        AnimatedVisibility(needsToken) {
+            TextInput(
+                value = token,
+                onValueChange = {
+                    token = it
+                    tokenProblem = null
+                },
+                modifier = Modifier.fillMaxWidth().focusRequester(tokenFocus),
+                label = "Token",
+                problem = tokenProblem,
+                showsProblem = tokenProblem != null,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { connect() }),
+            )
+            LaunchedEffect(Unit) { tokenFocus.requestFocus() }
+        }
+        Button("Connect", onClick = ::connect, primary = true, enabled = canConnect, busy = isBusy, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs))
     }
 }
 

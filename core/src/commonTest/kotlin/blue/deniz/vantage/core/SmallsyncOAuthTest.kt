@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIsNot
 import kotlin.test.assertNotNull
 
 private const val PROVIDER = "https://smallsync.test/"
@@ -54,6 +55,13 @@ class SmallsyncOAuthTest {
         assertEquals("S256", page.parameters["code_challenge_method"])
         assertEquals(REDIRECT, page.parameters["redirect_uri"])
         assertNotNull(page.parameters["code_challenge"])
+    }
+
+    @Test
+    fun aStoreWithoutSignInIsToldApartFromABrokenOne() = runTest {
+        assertFailsWith<SmallsyncWithoutSignInException> { oauth.startSignIn("https://tokens-only.test/", REDIRECT) }
+        metadataIssuer = "https://other.test"
+        assertIsNot<SmallsyncWithoutSignInException>(assertFailsWith<SmallsyncSignInException> { oauth.startSignIn(PROVIDER, REDIRECT) })
     }
 
     @Test

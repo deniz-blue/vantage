@@ -45,7 +45,9 @@ data class SmallsyncSession(
     val refreshToken: String,
 )
 
-class SmallsyncSignInException(message: String) : Exception(message)
+open class SmallsyncSignInException(message: String) : Exception(message)
+
+class SmallsyncWithoutSignInException : SmallsyncSignInException("No sign-in there")
 
 class SmallsyncSessionEndedException : Exception("Signed Out")
 
@@ -74,8 +76,8 @@ class SmallsyncOAuth(client: HttpClient, private val clock: Clock = Clock.System
     suspend fun startSignIn(storeUrl: String, redirectUri: String): SmallsyncSignInRequest {
         val address = SmallsyncAccess(storeUrl).normalizedStoreUrl
         val protected = metadataAt<ProtectedResourceMetadata>(wellKnownUrl(address, "oauth-protected-resource"))
-        val issuer = protected.authorizationServers.firstOrNull()
-        if (issuer == null || protected.resource.trimEnd('/') != address.trimEnd('/')) throw noSignIn()
+        val issuer = protected.authorizationServers.firstOrNull() ?: throw SmallsyncWithoutSignInException()
+        if (protected.resource.trimEnd('/') != address.trimEnd('/')) throw brokenSignIn()
         val server = metadataAt<AuthorizationServerMetadata>(wellKnownUrl(issuer, "oauth-authorization-server"))
         val endpoints = Endpoints(
             authorizationEndpoint = server.authorizationEndpoint,
@@ -83,7 +85,7 @@ class SmallsyncOAuth(client: HttpClient, private val clock: Clock = Clock.System
             revocationEndpoint = server.revocationEndpoint,
         )
         val urls = listOfNotNull(issuer, server.authorizationEndpoint, server.tokenEndpoint, server.revocationEndpoint)
-        if (server.issuer != issuer || !urls.all(::isEncryptedOrLocal)) throw noSignIn()
+        if (server.issuer != issuer || !urls.all(::isEncryptedOrLocal)) throw brokenSignIn()
         return SmallsyncSignInRequest(address, issuer, oauthClient(endpoints, redirectUri).createAuthorizationCodeRequest())
     }
 
@@ -147,17 +149,17 @@ class SmallsyncOAuth(client: HttpClient, private val clock: Clock = Clock.System
         } catch (_: Exception) {
             throw SmallsyncSignInException("Can't reach the store")
         }
-        if (!response.status.isSuccess()) throw noSignIn()
+        if (!response.status.isSuccess()) throw SmallsyncWithoutSignInException()
         return try {
             response.body<T>()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            throw noSignIn()
+            throw SmallsyncWithoutSignInException()
         }
     }
 
-    private fun noSignIn() = SmallsyncSignInException("No sign-in there")
+    private fun brokenSignIn() = SmallsyncSignInException("Sign-in failed")
 
     private fun wellKnownUrl(url: String, name: String): String =
         URLBuilder(url).apply { encodedPathSegments = listOf("", ".well-known", name) + encodedPathSegments.filter { it.isNotEmpty() } }.buildString()
